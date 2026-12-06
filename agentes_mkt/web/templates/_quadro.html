@@ -1,0 +1,15 @@
+<div class="quadro">
+{% for status, tarefas in colunas.items() %}
+  <section class="coluna">
+    <h2>{{ STATUS[status][0] }} {{ STATUS[status][1] }} <small>{{ tarefas|length }}</small></h2>
+    {% for t in tarefas %}
+    <a class="cartao-tarefa" href="/tarefas/{{ t.id }}">
+      <div class="linha1"><b>{{ t.agente }}</b> <span>T-{{ t.id }}</span>{% if not t.tarefa_pai_id %} <span class="etiqueta">ordem</span>{% endif %}</div>
+      <div>{{ t.titulo }}</div>
+      <div class="meta">{{ empresas_map[t.empresa_id].nome|curto if t.empresa_id in empresas_map else "—" }} · {{ t.criado_em|data }}{% if t.custo_usd %} · US$ {{ '%.3f'|format(t.custo_usd) }}{% endif %}</div>
+      {% if t.erro and t.status in ('falhou', 'pendente', 'cancelada') %}<div class="erro-curto">{{ t.erro[:140] }}</div>{% endif %}
+    </a>
+    {% endfor %}
+  </section>
+{% endfor %}
+</div>

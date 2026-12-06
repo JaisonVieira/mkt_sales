@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block titulo %}Custos{% endblock %}
+{% block conteudo %}
+<h1>Custos</h1>
+<form method="get" class="filtros">
+  <select name="dias" onchange="this.form.submit()">{% for d in [1, 7, 30, 90] %}<option value="{{ d }}" {{ 'selected' if dias == d }}>últimos {{ d }} dia(s)</option>{% endfor %}</select>
+  <span class="dica">Estimativa pelos preços em config.yaml. Modelos locais (Ollama) custam 0.</span>
+</form>
+<p class="total">Total no período: <b>US$ {{ '%.2f'|format(total) }}</b></p>
+<h2>Por empresa</h2>
+<table class="tabela"><tr><th>Empresa</th><th>US$</th><th>tokens</th><th>chamadas</th><th>tokens hoje / orçamento diário</th></tr>
+{% for e, c, t, n, h in por_empresa %}<tr><td>{{ e.nome if e else 'sem empresa' }}</td><td>{{ '%.4f'|format(c) }}</td><td>{{ '{:,}'.format(t).replace(',', '.') }}</td><td>{{ n }}</td>
+<td>{% if orcamento and e %}<div class="barra"><div style="width: {{ [100, (h / orcamento * 100)|round(1)]|min }}%"></div></div> {{ '{:,}'.format(h).replace(',', '.') }} / {{ '{:,}'.format(orcamento).replace(',', '.') }}{% else %}{{ h }}{% endif %}</td></tr>
+{% else %}<tr><td colspan="5" class="vazio">Sem uso no período.</td></tr>{% endfor %}</table>
+<h2>Por agente e modelo</h2>
+<table class="tabela"><tr><th>Agente</th><th>Modelo</th><th>US$</th><th>tokens</th><th>chamadas</th></tr>
+{% for a, m, c, t, n in por_agente %}<tr><td>{{ a }}</td><td>{{ m }}</td><td>{{ '%.4f'|format(c or 0) }}</td><td>{{ t }}</td><td>{{ n }}</td></tr>{% endfor %}</table>
+<h2>Por dia</h2>
+<table class="tabela">{% for d, c in por_dia %}<tr><td>{{ d }}</td><td style="width:60%"><div class="barra"><div style="width: {{ ((c or 0) / maximo_dia * 100)|round(1) }}%"></div></div></td><td>US$ {{ '%.4f'|format(c or 0) }}</td></tr>{% endfor %}</table>
+{% endblock %}

@@ -1,0 +1,60 @@
+{% set a = i.a %}{% set p = i.p %}
+<article class="aprovacao estado-{{ a.status }}" id="ap-{{ a.id }}">
+  <header>
+    {% if a.status == 'pendente' %}<input type="checkbox" name="ids" value="{{ a.id }}" form="lote" aria-label="marcar">{% endif %}
+    <b>#{{ a.id }} · {{ a.acao_externa|replace('_', ' ') }}</b>
+    <span class="etiqueta" title="{{ i.empresa.nome if i.empresa }}">{{ i.empresa.nome|curto if i.empresa else '?' }}</span>
+    {% if p.agente %}<span class="meta">por {{ p.agente }}{% if p.tarefa_id %} · <a href="/tarefas/{{ p.tarefa_id }}">T-{{ p.tarefa_id }}</a>{% endif %}</span>{% endif %}
+    <span class="meta">{{ a.criado_em|data }}</span>
+    {% if a.status != 'pendente' %}<span class="status-decisao">{{ {'aprovada': '✅ aprovada', 'rejeitada': '❌ rejeitada'}.get(a.status, a.status) }}{% if a.payload_original %} (editada){% endif %} {{ a.decidido_em|data }}</span>{% endif %}
+  </header>
+  {% if aviso %}<div class="aviso">{{ aviso }}</div>{% endif %}
+  {% if p.motivo %}<p class="contexto">💡 {{ p.motivo }}</p>{% endif %}
+
+  {% if editar and a.status == 'pendente' %}
+  <form hx-post="/aprovacoes/{{ a.id }}/aprovar" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML" class="edicao">
+    {% for c in i.campos %}
+      <label>{{ c.rotulo }}
+      {% if c.multilinha %}<textarea name="campo__{{ c.chave }}" rows="{{ [6, (c.valor.count('\n') + 3)]|max if c.chave != 'conteudo' else 24 }}">{{ c.valor }}</textarea>
+      {% else %}<input name="campo__{{ c.chave }}" value="{{ c.valor }}">{% endif %}</label>
+    {% endfor %}
+    <label>Comentário (opcional, vira aprendizado)<input name="comentario"></label>
+    <div class="acoes">
+      <button type="submit">Salvar e aprovar</button>
+      <button type="button" class="secundario" hx-get="/aprovacoes/{{ a.id }}" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML">Cancelar edição</button>
+    </div>
+  </form>
+  {% else %}
+  <div class="previa">
+    {% if p.destino %}<div class="campo"><span>Para</span> <b>{{ p.destino }}</b></div>{% endif %}
+    {% if i.horario %}<div class="campo"><span>Quando</span> <b>{{ i.horario }}</b></div>{% endif %}
+    {% if a.acao_externa == 'atualizar_playbook' %}
+      <div class="campo"><span>Arquivo</span> <b>{{ p.arquivo }}</b> {{ '(novo)' if p.novo else '(atualização)' }} — gravado na pasta de dados desta máquina</div>
+      {% if i.diff %}<details open><summary>O que muda</summary><pre class="diff">{% for l in i.diff.splitlines() %}<span class="{{ 'mais' if l.startswith('+') else 'menos' if l.startswith('-') else '' }}">{{ l }}</span>
+{% endfor %}</pre></details>{% endif %}
+      <details {{ 'open' if not i.diff }}><summary>Texto completo</summary><pre class="fiel">{{ p.conteudo }}</pre></details>
+    {% elif i.corpo is mapping %}
+      {% for k, v in i.corpo.items() if k not in CAMPOS_HORARIO %}{% if v is string %}<div class="campo"><span>{{ k }}</span></div><pre class="fiel">{{ v }}</pre>{% elif k not in CAMPOS_IMAGEM %}<div class="campo"><span>{{ k }}</span></div><pre class="fiel">{{ v|json }}</pre>{% endif %}{% endfor %}
+    {% elif i.corpo %}
+      <pre class="fiel">{{ i.corpo if i.corpo is string else i.corpo|json }}</pre>
+    {% else %}<p class="aviso">O agente não informou o conteúdo exato desta ação. Rejeite e peça para refazer, ou edite.</p>
+    {% endif %}
+    {% for img in i.imagens %}<img class="arte" src="{{ img }}" alt="arte" loading="lazy">{% endfor %}
+    {% if a.payload_original %}<details><summary>ver o que o agente tinha proposto</summary><pre>{{ a.payload_original|json }}</pre></details>{% endif %}
+    {% if a.comentario_usuario %}<p class="contexto">📝 {{ a.comentario_usuario }}</p>{% endif %}
+    {% if a.resultado_execucao %}<p class="meta">Execução: {{ a.resultado_execucao.status }}{% if a.resultado_execucao.mensagem %} — {{ a.resultado_execucao.mensagem }}{% endif %}</p>{% endif %}
+  </div>
+  {% if a.status == 'pendente' %}
+  <div class="acoes">
+    <button hx-post="/aprovacoes/{{ a.id }}/aprovar" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML">✅ Aprovar</button>
+    {% if i.campos %}<button class="secundario" hx-get="/aprovacoes/{{ a.id }}/editar" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML">✏️ Editar e aprovar</button>{% endif %}
+    <form class="rejeitar" hx-post="/aprovacoes/{{ a.id }}/rejeitar" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML">
+      <input name="comentario" required placeholder="Por que rejeitar? (os agentes aprendem com isso)">
+      <button class="perigo">❌ Rejeitar</button>
+    </form>
+  </div>
+  {% elif a.status == 'aprovada' and not a.executado_em and (a.resultado_execucao or {}).get('status') == 'erro' %}
+  <div class="acoes"><button hx-post="/aprovacoes/{{ a.id }}/executar" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML">Tentar executar de novo</button></div>
+  {% endif %}
+  {% endif %}
+</article>

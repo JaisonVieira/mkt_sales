@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block titulo %}Tarefas{% endblock %}
+{% block conteudo %}
+<h1>Quadro de tarefas</h1>
+<form method="get" class="filtros">
+  {% include "_filtro_empresa.html" %}
+  <select name="agente" onchange="this.form.submit()">
+    <option value="">Todos os agentes</option>
+    {% for a in agentes %}<option {{ 'selected' if filtros.agente == a }}>{{ a }}</option>{% endfor %}
+  </select>
+  {% if filtros.ordem %}<input type="hidden" name="ordem" value="{{ filtros.ordem }}"><a href="/tarefas">ordem T-{{ filtros.ordem }} ✕</a>{% endif %}
+  <span class="dica">Concluídas e canceladas: últimos 7 dias. Atualiza sozinho.</span>
+</form>
+<div id="quadro" hx-get="/tarefas/quadro?empresa={{ filtros.empresa }}&agente={{ filtros.agente }}&ordem={{ filtros.ordem }}" hx-trigger="every 4s" hx-swap="innerHTML">
+  {% include "_quadro.html" %}
+</div>
+{% endblock %}

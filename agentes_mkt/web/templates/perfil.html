@@ -1,0 +1,49 @@
+{% extends "base.html" %}{% block titulo %}{{ 'Nova empresa' if nova else emp.nome }}{% endblock %}
+{% block conteudo %}
+<p class="migalha"><a href="/empresas">Empresas</a> › {{ 'nova' if nova else emp.nome }}</p>
+<h1>{{ 'Nova empresa' if nova else 'Perfil: ' ~ emp.nome }}</h1>
+{% if salvo %}<div class="aviso ok" onclick="this.remove()">Perfil salvo. Os agentes já usam a versão nova a partir da próxima tarefa.</div>{% endif %}
+{% if erro %}<div class="aviso erro">{{ erro }}</div>{% endif %}
+{% for a in avisos %}<div class="aviso">{{ a }}</div>{% endfor %}
+<div class="editor">
+  <form method="post" action="/empresas/{{ 'nova' if nova else slug }}" id="form-perfil" onsubmit="window.onbeforeunload = null">
+    <input type="hidden" name="_token" value="{{ token }}">
+    {% if nova %}
+    <label>Identificador (vira o nome do arquivo; minúsculas e hífens)
+      <input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" value="{{ slug }}" placeholder="ex.: clinica-sorriso"
+             id="slug" data-nome="{{ nome }}"></label>
+    {% endif %}
+    <textarea name="texto" id="texto" spellcheck="true" rows="34" oninput="window.onbeforeunload = () => true">{{ texto }}</textarea>
+    <div class="acoes">
+      <button type="submit">💾 Salvar perfil</button>
+      {% if not nova %}<a class="botao secundario" href="/empresas/{{ slug }}">Descartar alterações</a>{% endif %}
+      <span class="dica">Setores disponíveis: {{ setores|join(', ') }}</span>
+    </div>
+  </form>
+  <aside>
+    <h2>Falta preencher ou conferir <small>{{ pendencias|length }} linha(s)</small></h2>
+    {% if not pendencias %}<p>Nada pendente ✅</p>{% endif %}
+    <ol class="pendencias">
+      {% for p in pendencias %}<li><a href="#" onclick="irParaLinha({{ p.linha }}); return false;">linha {{ p.linha }}</a>: {{ p.texto[:90] }}</li>{% endfor %}
+    </ol>
+    {% if copias %}<h2>Versões anteriores</h2><ul>{% for c in copias %}<li><a href="/empresas/{{ slug }}/copia/{{ c }}" target="_blank">{{ c }}</a></li>{% endfor %}</ul>{% endif %}
+    {% if memorias %}<h2>O que os agentes aprenderam <small>{{ memorias|length }}</small></h2>
+    <ul class="memorias">{% for m in memorias %}<li id="mem-{{ m.id }}"><small class="meta">{{ m.origem }} · {{ m.atualizado_em|data }}</small><br>{{ m.conteudo[:300] }}
+      <button class="link" hx-post="/empresas/{{ slug }}/memoria/{{ m.id }}/apagar" hx-target="#mem-{{ m.id }}" hx-swap="outerHTML" hx-confirm="Apagar este aprendizado?">apagar</button></li>{% endfor %}</ul>{% endif %}
+  </aside>
+</div>
+<script>
+function irParaLinha(n) {
+  const t = document.getElementById("texto"), linhas = t.value.split("\n");
+  let ini = 0; for (let i = 0; i < n - 1 && i < linhas.length; i++) ini += linhas[i].length + 1;
+  const fim = ini + (linhas[n - 1] || "").length;
+  t.focus(); t.setSelectionRange(ini, fim);
+  const alturaLinha = parseFloat(getComputedStyle(t).lineHeight) || 20;
+  t.scrollTop = Math.max(0, (n - 5) * alturaLinha);
+}
+const slug = document.getElementById("slug");
+if (slug && !slug.value && slug.dataset.nome) {
+  slug.value = slug.dataset.nome.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+</script>
+{% endblock %}

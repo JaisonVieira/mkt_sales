@@ -10,12 +10,19 @@
   uv run agentes tarefas [--ordem N]          quadro de tarefas
   uv run agentes entrega N                    mostra a última entrega da tarefa N
   uv run agentes aprovacoes                   itens pendentes na Caixa de Aprovação
+  uv run agentes abrir                        abre a interface web em http://localhost:8765 (liga os trabalhadores)
+  uv run agentes desligar                     desliga o sistema aberto
+  uv run agentes atalho                       cria o atalho "Agentes" na Área de Trabalho (Windows)
+  uv run agentes pacote -e EMPRESA            gera o .zip de instalação/atualização para outra máquina
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
+from pathlib import Path
 
 from .config import carregar_config
 from .conhecimento import Conhecimento
@@ -242,7 +249,152 @@ def _cmd_aprovacoes(args) -> int:
             p = a.payload_json or {}
             print(f"🟡 #{a.id} {empresas.get(a.empresa_id)} · {a.acao_externa} → {p.get('destino') or p.get('arquivo') or '-'}"
                   f"  (tarefa {p.get('tarefa_id')}, {p.get('agente')})\n    motivo: {str(p.get('motivo'))[:200]}")
-    print("\n(Aprovar/rejeitar chega na interface web, Fase 3.)")
+    print("\n(Para aprovar ou rejeitar: `agentes abrir` → Aprovações.)")
+    return 0
+
+
+def _servidor_no_ar(url: str) -> bool:
+    import json
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(url + "/saude", timeout=2) as r:  # noqa: S310 — sempre localhost
+            return json.loads(r.read()).get("app") == "agentes-mkt"
+    except (OSError, ValueError):
+        return False
+
+
+def _cmd_abrir(args) -> int:
+    """Abre a interface. Se já estiver no ar, só abre o navegador; senão liga servidor + trabalhadores."""
+    import logging
+    import threading
+    import time
+    import webbrowser
+
+    config = carregar_config()
+    host = config.dados.get("servidor", {}).get("host", "127.0.0.1")
+    porta = args.porta or int(config.dados.get("servidor", {}).get("porta", 8765))
+    url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '127.0.0.1') else host}:{porta}"
+    if _servidor_no_ar(url):
+        print(f"O sistema já está aberto em {url}")
+        if not args.sem_navegador:
+            webbrowser.open(url)
+        return 0
+
+    import uvicorn
+
+    from .web.app import criar_app
+
+    pasta_logs = config.pasta_dados / "logs"
+    pasta_logs.mkdir(parents=True, exist_ok=True)
+    manipuladores: list[logging.Handler] = [logging.FileHandler(pasta_logs / "sistema.log", encoding="utf-8")]
+    if sys.stderr is not None:  # pythonw (atalho sem janela) não tem console
+        manipuladores.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", handlers=manipuladores)
+
+    app = criar_app(config, iniciar_trabalhadores=not args.sem_trabalhadores)
+    servidor = uvicorn.Server(uvicorn.Config(app, host=host, port=porta, log_config=None, access_log=False))
+    app.state.estado.servidor = servidor
+
+    def abrir_quando_pronto():
+        for _ in range(100):
+            if servidor.started:
+                webbrowser.open(url)
+                return
+            time.sleep(0.2)
+
+    if not args.sem_navegador:
+        threading.Thread(target=abrir_quando_pronto, daemon=True).start()
+    # Para `agentes desligar` (usado pelo atualizador): token só legível nesta máquina.
+    marcador = config.pasta_dados / "servidor.json"
+    marcador.write_text(json.dumps({"url": url, "token": app.state.estado.token, "pid": os.getpid()}), encoding="utf-8")
+    print(f"Sistema no ar em {url}  (Ctrl+C para desligar)")
+    try:
+        servidor.run()
+    finally:
+        marcador.unlink(missing_ok=True)
+    return 0
+
+
+def _cmd_desligar(args) -> int:
+    import time
+    import urllib.request
+
+    config = carregar_config()
+    marcador = config.pasta_dados / "servidor.json"
+    if not marcador.exists():
+        print("O sistema não está aberto.")
+        return 0
+    info = json.loads(marcador.read_text(encoding="utf-8"))
+    if not _servidor_no_ar(info["url"]):
+        marcador.unlink(missing_ok=True)
+        print("O sistema não está aberto.")
+        return 0
+    req = urllib.request.Request(info["url"] + "/sistema/desligar", method="POST", data=b"",
+                                 headers={"X-Token": info["token"]})
+    try:
+        urllib.request.urlopen(req, timeout=5)  # noqa: S310 — sempre localhost
+    except OSError as e:
+        print(f"❌ Não consegui pedir para desligar: {e}")
+        return 1
+    for _ in range(40):
+        if not _servidor_no_ar(info["url"]):
+            print("Sistema desligado.")
+            return 0
+        time.sleep(0.5)
+    print("⚠️  O sistema não desligou a tempo.")
+    return 1
+
+
+def _cmd_atalho(args) -> int:
+    """Cria o atalho "Agentes" na Área de Trabalho (Windows): abre o sistema com dois cliques, sem janela preta."""
+    import platform
+    import subprocess
+    from pathlib import Path
+
+    from .config import raiz_projeto
+
+    vbs = raiz_projeto() / "instalador" / "windows" / "Abrir Agentes.vbs"
+    if platform.system() != "Windows":
+        print("Atalho só é criado no Windows. Aqui, use: uv run agentes abrir")
+        return 0
+    if not vbs.exists():
+        print(f"❌ Não achei {vbs}")
+        return 1
+    icone = raiz_projeto() / "instalador" / "windows" / "agentes.ico"
+
+    def q(p) -> str:  # texto entre aspas simples no PowerShell
+        return str(p).replace("'", "''")
+
+    ps = (
+        "$s=(New-Object -ComObject WScript.Shell);"
+        "$d=[Environment]::GetFolderPath('Desktop');"
+        "$l=$s.CreateShortcut((Join-Path $d 'Agentes.lnk'));"
+        "$l.TargetPath=(Join-Path $env:WINDIR 'System32\\wscript.exe');"
+        f"$l.Arguments=[char]34+'{q(vbs)}'+[char]34;"
+        f"$l.WorkingDirectory='{q(raiz_projeto())}';"
+        + (f"$l.IconLocation='{q(icone)}';" if icone.exists() else "")
+        + "$l.Description='Abre o sistema de agentes de marketing';$l.Save()"
+    )
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], capture_output=True, text=True)
+    if r.returncode != 0:
+        print(f"❌ Não consegui criar o atalho: {r.stderr.strip()[:300]}")
+        return 1
+    print("✅ Atalho 'Agentes' criado na Área de Trabalho.")
+    return 0
+
+
+def _cmd_pacote(args) -> int:
+    from .pacote import gerar_pacote
+
+    config = carregar_config()
+    res = gerar_pacote(config, args.empresas, Path(args.saida) if args.saida else None)
+    for a in res.avisos:
+        print(f"⚠️  {a}")
+    print(f"✅ Pacote gerado: {res.arquivo}")
+    print(f"   versão {res.versao}; perfis: {', '.join(res.perfis) or 'nenhum'}")
+    print("   Sem histórico do Git, sem .env e sem banco. Envie o .zip; na outra máquina: descompactar e dar dois cliques em")
+    print("   'Instalar ou Atualizar.bat'. A chave da Anthropic é colada depois, na tela Sistema.")
     return 0
 
 
@@ -296,6 +448,24 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("aprovacoes", help="itens pendentes na Caixa de Aprovação")
     p.set_defaults(func=_cmd_aprovacoes)
+
+    p = sub.add_parser("desligar", help="desliga o sistema aberto nesta máquina")
+    p.set_defaults(func=_cmd_desligar)
+
+    p = sub.add_parser("atalho", help="cria o atalho 'Agentes' na Área de Trabalho (Windows)")
+    p.set_defaults(func=_cmd_atalho)
+
+    p = sub.add_parser("pacote", help="gera o .zip de instalação/atualização para outra máquina (sem histórico do Git)")
+    p.add_argument("-e", "--empresas", nargs="+", required=True, help="perfis que vão no pacote (slugs), ex.: -e clinica-valeria-avanzi")
+    p.add_argument("--saida", help="arquivo .zip de saída (padrão: <pasta de dados>/pacotes/agentes-<versão>.zip)")
+    p.set_defaults(func=_cmd_pacote)
+
+    for nome in ("abrir", "web"):
+        p = sub.add_parser(nome, help="abre a interface web (liga servidor e trabalhadores se ainda não estiverem no ar)")
+        p.add_argument("--porta", type=int)
+        p.add_argument("--sem-navegador", action="store_true", help="não abre o navegador")
+        p.add_argument("--sem-trabalhadores", action="store_true", help="só a interface; a fila não anda")
+        p.set_defaults(func=_cmd_abrir)
 
     args = ap.parse_args(argv)
     try:

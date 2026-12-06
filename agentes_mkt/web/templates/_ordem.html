@@ -1,0 +1,22 @@
+<div class="ordem" id="ordem-{{ o.raiz.id }}" {% if not o.final %}hx-get="/chat/ordem/{{ o.raiz.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <div class="msg usuario">
+    <div class="meta">Você → {{ o.empresa.nome|curto if o.empresa else "sem empresa" }} · {{ o.raiz.criado_em|data }}</div>
+    <div class="texto-simples">{{ o.raiz.instrucao }}</div>
+  </div>
+  <div class="msg supervisor">
+    <div class="meta">Supervisor · <a href="/tarefas/{{ o.raiz.id }}">T-{{ o.raiz.id }}</a> · {{ STATUS[o.raiz.status][0] }} {{ STATUS[o.raiz.status][1] }}{% if o.custo %} · US$ {{ '%.4f'|format(o.custo) }}{% endif %}</div>
+    {% if o.filhas %}
+    <ul class="progresso">
+      {% for f in o.filhas %}<li>{{ STATUS[f.status][0] }} <a href="/tarefas/{{ f.id }}">{{ f.agente }} · {{ f.titulo }}</a>{% if f.status == 'falhou' and f.erro %} <span class="erro-curto">— {{ f.erro[:160] }}</span>{% endif %}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% if o.resposta %}
+      <div class="md">{{ o.resposta|md }}</div>
+    {% elif o.raiz.status == 'falhou' %}
+      <div class="aviso erro">Não consegui concluir: {{ o.raiz.erro }}</div>
+    {% elif not o.final %}
+      <div class="pensando">{% if o.raiz.status == 'pendente' and o.raiz.erro %}Tentando de novo: {{ o.raiz.erro[:200] }}{% elif o.filhas %}Os agentes estão trabalhando…{% else %}Planejando…{% endif %}</div>
+    {% endif %}
+    {% if o.aprovacoes %}<a class="botao amarelo" href="/aprovacoes">🟡 {{ o.aprovacoes }} item(ns) aguardando sua aprovação</a>{% endif %}
+  </div>
+</div>

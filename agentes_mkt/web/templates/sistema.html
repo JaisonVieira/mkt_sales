@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block titulo %}Sistema{% endblock %}
+{% block conteudo %}
+<h1>Sistema</h1>
+{% if chave_salva %}<div class="aviso ok">Chave salva na pasta de dados desta máquina. Já vale para as próximas tarefas.</div>{% endif %}
+<table class="tabela">
+  <tr><th>Versão</th><td>{{ versao }}</td></tr>
+  <tr><th>Trabalhadores</th><td>{{ '🟢 ' ~ trabalhadores ~ ' rodando' if trabalhadores else '⚪ parados (a fila não anda)' }}</td></tr>
+  <tr><th>Chave da Anthropic</th><td>{{ '🟢 configurada' if chave_anthropic else '🔴 não configurada: os agentes não conseguem trabalhar' }}</td></tr>
+  <tr><th>Pasta do programa</th><td><code>{{ raiz }}</code></td></tr>
+  <tr><th>Pasta de dados</th><td><code>{{ instalacao }}</code> (perfis, banco, chaves; nada disso vai para o GitHub)</td></tr>
+</table>
+<h2>Chave da Anthropic</h2>
+<form hx-post="/sistema/chave" class="filtros" autocomplete="off">
+  <input type="password" name="valor" placeholder="sk-ant-…" size="40" autocomplete="off">
+  <button type="submit">{{ 'Trocar chave' if chave_anthropic else 'Salvar chave' }}</button>
+  <span class="dica">Fica só no arquivo .env da pasta de dados desta máquina. Nunca é mostrada de volta.</span>
+</form>
+<h2>Verificação <small>{{ rel.erros }} erro(s), {{ rel.avisos }} aviso(s)</small></h2>
+<ul class="verificacao">
+{% for nivel, secao, msg in rel.itens if nivel in ('aviso', 'erro') %}<li class="{{ nivel }}"><b>{{ secao }}</b>: {{ msg }}</li>{% else %}<li>Tudo certo ✅</li>{% endfor %}
+</ul>
+{% if pode_desligar %}
+<h2>Desligar</h2>
+<p class="dica">Para os agentes e fecha o sistema. Tarefas em andamento voltam para a fila quando abrir de novo.</p>
+<button class="perigo" hx-post="/sistema/desligar" hx-target="#avisos" hx-confirm="Desligar o sistema?">Desligar o sistema</button>
+{% endif %}
+{% endblock %}

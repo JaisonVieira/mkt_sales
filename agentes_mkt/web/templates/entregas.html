@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% block titulo %}Entregas{% endblock %}
+{% block conteudo %}
+<h1>Biblioteca de entregas</h1>
+<form method="get" class="filtros">
+  {% include "_filtro_empresa.html" %}
+  <select name="agente" onchange="this.form.submit()">
+    <option value="">Todos os agentes</option>
+    {% for a in agentes %}<option {{ 'selected' if filtros.agente == a }}>{{ a }}</option>{% endfor %}
+  </select>
+  <input type="search" name="q" value="{{ filtros.q }}" placeholder="Buscar no texto…">
+  <label><input type="checkbox" name="galeria" value="1" {{ 'checked' if filtros.galeria }} onchange="this.form.submit()"> só com artes</label>
+  <button type="submit" class="secundario">Filtrar</button>
+</form>
+{% if not itens %}<p class="vazio">Nenhuma entrega encontrada.</p>{% endif %}
+<div class="grade">
+{% for i in itens %}
+  <a class="cartao-entrega" href="/entregas/{{ i.e.id }}">
+    {% if i.e.anexos %}<img src="{{ i.e.anexos[0]|url_arquivo }}" alt="" loading="lazy">{% endif %}
+    <div class="linha1"><b>{{ i.t.agente }}</b> · {{ i.e.tipo }} · v{{ i.e.versao }}</div>
+    <div class="titulo">{{ i.t.titulo }}</div>
+    <div class="trecho">{{ i.e.conteudo[:220] }}{% if i.e.conteudo|length > 220 %}…{% endif %}</div>
+    <div class="meta">{{ empresas_map[i.t.empresa_id].nome|curto if i.t.empresa_id in empresas_map else "—" }} · {{ i.e.criado_em|data }}</div>
+  </a>
+{% endfor %}
+</div>
+{% endblock %}

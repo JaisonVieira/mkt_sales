@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block titulo %}Empresas{% endblock %}
+{% block conteudo %}
+<h1>Empresas atendidas nesta máquina</h1>
+<p class="dica">O perfil é a fonte da verdade de cada empresa: os agentes só usam o que está escrito nele (e no playbook do setor). Campos com [PREENCHER] são tratados como dado faltante; nada é inventado.</p>
+<table class="tabela">
+  <tr><th>Empresa</th><th>Setor (playbook)</th><th>Campos a preencher</th><th></th></tr>
+  {% for e in lista %}
+  <tr>
+    <td><b>{{ e.nome }}</b><br><small class="meta">{{ e.slug }}</small></td>
+    <td>{% if e.setor and e.setor in setores %}{{ e.setor }}{% elif e.setor %}<span class="erro-curto">{{ e.setor }} (sem playbook)</span>{% else %}<span class="erro-curto">não preenchido</span>{% endif %}</td>
+    <td>{% if e.pendencias %}<span class="selo amarelo">{{ e.pendencias }}</span>{% else %}✅{% endif %}</td>
+    <td><a class="botao" href="/empresas/{{ e.slug }}">Editar perfil</a></td>
+  </tr>
+  {% else %}<tr><td colspan="4" class="vazio">Nenhuma empresa nesta máquina ainda.</td></tr>{% endfor %}
+</table>
+<form method="get" action="/empresas/nova" class="filtros">
+  <input name="nome" placeholder="Nome da nova empresa">
+  <button type="submit">+ Nova empresa</button>
+</form>
+<p class="meta">Arquivos em: {{ pasta }}</p>
+{% endblock %}

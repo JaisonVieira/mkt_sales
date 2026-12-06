@@ -1,0 +1,640 @@
+"""Interface web local (FastAPI + HTMX, sem build de front-end).
+
+Telas: Chat com o Supervisor, Caixa de Aprovação, Quadro de tarefas, Biblioteca de entregas, Empresas
+(edição dos perfis), Custos e Sistema.
+
+Segurança da interface local:
+- só responde a Host localhost/127.0.0.1 (barra "DNS rebinding");
+- todo POST exige o token desta execução (cabeçalho X-Token, enviado pelo HTMX, ou campo _token) e
+  recusa Origin de outro site: uma página aberta no navegador não consegue aprovar nada por você;
+- conteúdo de agentes é renderizado como markdown com HTML desligado.
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import os
+import re
+import secrets
+import subprocess
+import threading
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from markdown_it import MarkdownIt
+from markupsafe import Markup
+from sqlalchemy import func, or_, select
+
+from .. import aprovacao as cx
+from .. import perfis
+from ..ciclo import FINAIS
+from ..config import Config
+from ..db import sincronizar_empresas
+from ..modelos import Aprovacao, Empresa, Entrega, LogExecucao, Memoria, Tarefa, agora
+from ..orquestrador import Orquestrador
+
+AQUI = Path(__file__).parent
+HOSTS_LOCAIS = {"127.0.0.1", "localhost", "::1", "[::1]"}
+
+STATUS_ROTULO = {
+    "pendente": ("⏳", "Na fila"), "executando": ("🔄", "Executando"), "aguardando_revisao": ("👀", "Em revisão"),
+    "aguardando_aprovacao": ("🟡", "Aguardando aprovação"), "concluida": ("✅", "Concluída"),
+    "falhou": ("❌", "Falhou"), "cancelada": ("⛔", "Cancelada"),
+}
+COLUNAS_QUADRO = ["pendente", "executando", "aguardando_revisao", "aguardando_aprovacao", "concluida", "falhou", "cancelada"]
+CAMPOS_HORARIO = ("horario", "quando", "agendar_para", "data_hora", "data")
+CAMPOS_IMAGEM = ("imagem", "imagens", "arte", "artes", "anexos", "midia")
+
+
+# --------------------------------------------------------------------------- utilidades
+_md = MarkdownIt("commonmark", {"html": False, "linkify": False, "breaks": True}).enable("table").enable("strikethrough")
+
+
+def markdown(texto: Any) -> Markup:
+    html = _md.render(str(texto or ""))
+    html = html.replace("<a href=", '<a target="_blank" rel="noopener noreferrer" href=')
+    return Markup(html)
+
+
+def data_local(d: datetime | None, formato: str = "%d/%m %H:%M") -> str:
+    if not d:
+        return ""
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.astimezone().strftime(formato)
+
+
+def versao_do_sistema(raiz: Path) -> str:
+    arq = raiz / "VERSAO"
+    if arq.exists():
+        return arq.read_text(encoding="utf-8").strip()
+    try:
+        r = subprocess.run(["git", "log", "-1", "--format=%h %cs"], cwd=raiz, capture_output=True, text=True, timeout=5)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "dev"
+
+
+def gravar_variavel_env(arquivo: Path, nome: str, valor: str) -> None:
+    """Grava/atualiza NOME=valor no .env da instalação, sem mexer nas outras linhas."""
+    if not re.fullmatch(r"[A-Z][A-Z0-9_]*", nome):
+        raise ValueError("nome de variável inválido")
+    if any(c in valor for c in "\r\n"):
+        raise ValueError("valor inválido")
+    linhas = arquivo.read_text(encoding="utf-8").splitlines() if arquivo.exists() else []
+    nova = f"{nome}={valor}"
+    for i, l in enumerate(linhas):
+        if re.match(rf"^\s*#?\s*{re.escape(nome)}\s*=", l):
+            linhas[i] = nova
+            break
+    else:
+        linhas.append(nova)
+    arquivo.parent.mkdir(parents=True, exist_ok=True)
+    arquivo.write_text("\n".join(linhas) + "\n", encoding="utf-8")
+
+
+@dataclass
+class Estado:
+    config: Config
+    orq: Orquestrador
+    token: str
+    versao: str
+    servidor: Any = None  # uvicorn.Server, para o botão "Desligar"
+
+    @property
+    def amb(self) -> cx.Ambiente:
+        return cx.Ambiente(self.config, self.orq.sessoes, self.orq.conhecimento.garantir_atual)
+
+
+# --------------------------------------------------------------------------- app
+def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_trabalhadores: bool = True) -> FastAPI:
+    orq = orquestrador or Orquestrador(config)
+    estado = Estado(config=config, orq=orq, token=secrets.token_urlsafe(32), versao=versao_do_sistema(config.raiz))
+
+    @asynccontextmanager
+    async def ciclo_de_vida(app: FastAPI):
+        if iniciar_trabalhadores:
+            orq.iniciar()
+        try:
+            yield
+        finally:
+            if iniciar_trabalhadores:
+                orq.parar()
+
+    app = FastAPI(title="Agentes de marketing", lifespan=ciclo_de_vida, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.estado = estado
+    app.mount("/static", StaticFiles(directory=AQUI / "static"), name="static")
+    tpl = Jinja2Templates(directory=AQUI / "templates")
+    tpl.env.filters["md"] = markdown
+    tpl.env.filters["data"] = data_local
+    tpl.env.filters["curto"] = lambda nome: re.split(r"\s+[–—-]\s+", str(nome or ""))[0][:40]
+    tpl.env.filters["json"] = lambda v: json.dumps(v, ensure_ascii=False, indent=2)
+    tpl.env.globals.update(STATUS=STATUS_ROTULO, token=estado.token, CAMPOS_HORARIO=CAMPOS_HORARIO, CAMPOS_IMAGEM=CAMPOS_IMAGEM)
+
+    def url_arquivo(caminho: Any) -> str:
+        """Caminho de anexo (relativo à pasta de dados ou absoluto dentro dela) → URL servida."""
+        c = str(caminho or "")
+        if c.startswith(("http://", "https://")):
+            return c
+        base = config.pasta_dados.resolve()
+        p = Path(c) if Path(c).is_absolute() else base / c
+        try:
+            return "/arquivos/" + p.resolve().relative_to(base).as_posix()
+        except ValueError:
+            return ""
+
+    tpl.env.filters["url_arquivo"] = url_arquivo
+
+    @app.middleware("http")
+    async def so_local(request: Request, call_next):
+        bruto = request.headers.get("host") or ""
+        host = bruto.split("]")[0] + "]" if bruto.startswith("[") else bruto.rsplit(":", 1)[0]
+        if host not in HOSTS_LOCAIS and host != "testserver":
+            return Response("Acesso permitido só a partir desta máquina.", status_code=403)
+        origem = request.headers.get("origin")
+        if request.method not in ("GET", "HEAD") and origem and origem != "null":
+            h = urlparse(origem).hostname or ""
+            if h not in HOSTS_LOCAIS and h != "testserver":
+                return Response("Origem não permitida.", status_code=403)
+        return await call_next(request)
+
+    async def exigir_token(request: Request) -> None:
+        enviado = request.headers.get("x-token")
+        if not enviado:
+            form = await request.form()
+            enviado = form.get("_token")
+        if not enviado or not secrets.compare_digest(str(enviado), estado.token):
+            raise HTTPException(403, "Token inválido. Recarregue a página.")
+
+    protegido = [Depends(exigir_token)]
+
+    # ---- consultas comuns -------------------------------------------------
+    def sessao():
+        return orq.sessoes()
+
+    def empresas_ativas(s) -> list[Empresa]:
+        return s.scalars(select(Empresa).where(Empresa.ativa.is_(True)).order_by(Empresa.nome)).all()
+
+    def mapa_empresas(s) -> dict[int, Empresa]:
+        return {e.id: e for e in s.scalars(select(Empresa))}
+
+    def id_empresa(s, slug: str | None) -> int | None:
+        if not slug or slug == "todas":
+            return None
+        e = s.scalars(select(Empresa).where(Empresa.slug == slug)).first()
+        return e.id if e else -1
+
+    def pagina(request: Request, nome: str, ctx: dict[str, Any], status: int = 200) -> HTMLResponse:
+        with sessao() as s:
+            pend = s.scalar(select(func.count(Aprovacao.id)).where(Aprovacao.status == "pendente")) or 0
+        base = {"request": request, "aba": nome.split("/")[0].split(".")[0], "pendentes_aprovacao": pend,
+                "versao": estado.versao}
+        return tpl.TemplateResponse(request, nome, {**base, **ctx}, status_code=status)
+
+    def erro(request: Request, mensagem: str) -> HTMLResponse:
+        """Mensagem de erro no topo da página, sem trocar o conteúdo."""
+        return HTMLResponse(tpl.get_template("_erro.html").render(mensagem=mensagem),
+                            headers={"HX-Reswap": "innerHTML", "HX-Retarget": "#avisos"})
+
+    def fragmento(request: Request, nome: str, ctx: dict[str, Any], gatilho: str | None = None) -> HTMLResponse:
+        r = tpl.TemplateResponse(request, nome, {"request": request, **ctx})
+        if gatilho:
+            r.headers["HX-Trigger"] = gatilho
+        return r
+
+    # ---- básicos -----------------------------------------------------------
+    @app.get("/")
+    def inicio():
+        return RedirectResponse("/chat", status_code=303)
+
+    @app.get("/saude")
+    def saude():
+        return {"ok": True, "app": "agentes-mkt", "versao": estado.versao}
+
+    @app.get("/contador-aprovacoes", response_class=HTMLResponse)
+    def contador(request: Request):
+        with sessao() as s:
+            n = s.scalar(select(func.count(Aprovacao.id)).where(Aprovacao.status == "pendente")) or 0
+        return fragmento(request, "_contador.html", {"pendentes_aprovacao": n})
+
+    # ---- chat ----------------------------------------------------------------
+    def dados_ordem(s, raiz: Tarefa, empresas: dict[int, Empresa]) -> dict[str, Any]:
+        filhas = s.scalars(select(Tarefa).where(Tarefa.tarefa_pai_id == raiz.id).order_by(Tarefa.id)).all()
+        ids = [raiz.id] + [f.id for f in filhas]
+        aprov = [a for a in s.scalars(select(Aprovacao).where(Aprovacao.status == "pendente"))
+                 if (a.payload_json or {}).get("ordem_id") == raiz.id or (a.payload_json or {}).get("tarefa_id") in ids]
+        custo = s.scalar(select(func.coalesce(func.sum(LogExecucao.custo_usd), 0)).where(LogExecucao.tarefa_id.in_(ids)))
+        resposta = raiz.entregas[-1].conteudo if raiz.entregas and raiz.status in FINAIS else None
+        return {"raiz": raiz, "filhas": filhas, "empresa": empresas.get(raiz.empresa_id), "aprovacoes": len(aprov),
+                "custo": custo or 0, "resposta": resposta, "final": raiz.status in FINAIS}
+
+    @app.get("/chat", response_class=HTMLResponse)
+    def chat(request: Request, empresa: str = ""):
+        with sessao() as s:
+            emps = empresas_ativas(s)
+            mapa = mapa_empresas(s)
+            q = select(Tarefa).where(Tarefa.agente == "SUP", Tarefa.tarefa_pai_id.is_(None))
+            eid = id_empresa(s, empresa)
+            if eid is not None:
+                q = q.where(Tarefa.empresa_id == eid)
+            raizes = list(reversed(s.scalars(q.order_by(Tarefa.id.desc()).limit(30)).all()))
+            ordens = [dados_ordem(s, r, mapa) for r in raizes]
+        return pagina(request, "chat.html", {"empresas": emps, "empresa": empresa, "ordens": ordens})
+
+    @app.post("/chat", response_class=HTMLResponse, dependencies=protegido)
+    async def chat_enviar(request: Request):
+        form = await request.form()
+        texto = str(form.get("texto") or "").strip()
+        empresa = str(form.get("empresa") or "").strip() or None
+        if not texto:
+            return erro(request, "Escreva a ordem para o Supervisor.")
+        try:
+            ids = orq.nova_ordem(texto, empresa)
+        except KeyError as e:
+            return erro(request, str(e).strip("'\""))
+        with sessao() as s:
+            mapa = mapa_empresas(s)
+            ordens = [dados_ordem(s, s.get(Tarefa, i), mapa) for i in ids]
+        return fragmento(request, "_ordens.html", {"ordens": ordens})
+
+    @app.get("/chat/ordem/{tid}", response_class=HTMLResponse)
+    def chat_ordem(request: Request, tid: int):
+        with sessao() as s:
+            raiz = s.get(Tarefa, tid)
+            if raiz is None:
+                raise HTTPException(404)
+            o = dados_ordem(s, raiz, mapa_empresas(s))
+        return fragmento(request, "_ordem.html", {"o": o})
+
+    # ---- quadro de tarefas ---------------------------------------------------
+    def consulta_tarefas(s, empresa: str, agente: str, ordem: int | None):
+        q = select(Tarefa)
+        eid = id_empresa(s, empresa)
+        if eid is not None:
+            q = q.where(Tarefa.empresa_id == eid)
+        if agente:
+            q = q.where(Tarefa.agente == agente.upper())
+        if ordem:
+            q = q.where(or_(Tarefa.id == ordem, Tarefa.tarefa_pai_id == ordem))
+        return s.scalars(q.order_by(Tarefa.id.desc()).limit(300)).all()
+
+    def contexto_quadro(s, empresa: str, agente: str, ordem: int | None) -> dict[str, Any]:
+        tarefas = consulta_tarefas(s, empresa, agente, ordem)
+        colunas = {c: [] for c in COLUNAS_QUADRO}
+        limite_finais = agora() - timedelta(days=7)
+        for t in tarefas:
+            criado = t.criado_em.replace(tzinfo=timezone.utc) if t.criado_em.tzinfo is None else t.criado_em
+            if t.status in ("concluida", "cancelada") and criado < limite_finais and not ordem:
+                continue
+            colunas.setdefault(t.status, []).append(t)
+        return {"colunas": colunas, "empresas_map": mapa_empresas(s), "filtros": {"empresa": empresa, "agente": agente, "ordem": ordem or ""}}
+
+    @app.get("/tarefas", response_class=HTMLResponse)
+    def quadro(request: Request, empresa: str = "", agente: str = "", ordem: int | None = None):
+        with sessao() as s:
+            ctx = contexto_quadro(s, empresa, agente, ordem)
+            ctx.update(empresas=empresas_ativas(s), agentes=config.codigos_agentes())
+        return pagina(request, "tarefas.html", ctx)
+
+    @app.get("/tarefas/quadro", response_class=HTMLResponse)
+    def quadro_fragmento(request: Request, empresa: str = "", agente: str = "", ordem: int | None = None):
+        with sessao() as s:
+            ctx = contexto_quadro(s, empresa, agente, ordem)
+        return fragmento(request, "_quadro.html", ctx)
+
+    @app.get("/tarefas/{tid}", response_class=HTMLResponse)
+    def tarefa(request: Request, tid: int):
+        with sessao() as s:
+            t = s.get(Tarefa, tid)
+            if t is None:
+                raise HTTPException(404, "Tarefa não encontrada")
+            filhas = s.scalars(select(Tarefa).where(Tarefa.tarefa_pai_id == tid).order_by(Tarefa.id)).all()
+            logs = s.scalars(select(LogExecucao).where(LogExecucao.tarefa_id == tid).order_by(LogExecucao.id)).all()
+            aprov = [a for a in s.scalars(select(Aprovacao).order_by(Aprovacao.id)) if (a.payload_json or {}).get("tarefa_id") == tid]
+            ctx = {"t": t, "filhas": filhas, "logs": logs, "aprov": aprov, "empresa": s.get(Empresa, t.empresa_id) if t.empresa_id else None,
+                   "pai": s.get(Tarefa, t.tarefa_pai_id) if t.tarefa_pai_id else None}
+        return pagina(request, "tarefa.html", ctx)
+
+    @app.post("/tarefas/{tid}/cancelar", dependencies=protegido)
+    def tarefa_cancelar(tid: int):
+        with orq.sessoes.begin() as s:
+            t = s.get(Tarefa, tid)
+            if t is None:
+                raise HTTPException(404)
+            if t.status not in ("pendente", "aguardando_revisao", "falhou"):
+                raise HTTPException(409, "Só dá para cancelar tarefas na fila, em revisão ou que falharam.")
+            alvos = [t] + s.scalars(select(Tarefa).where(Tarefa.tarefa_pai_id == tid, Tarefa.status.in_(("pendente", "aguardando_revisao")))).all()
+            for x in alvos:
+                x.status, x.concluido_em, x.erro = "cancelada", agora(), (x.erro or "cancelada pelo usuário")
+        return Response(headers={"HX-Refresh": "true"})
+
+    @app.post("/tarefas/{tid}/tentar", dependencies=protegido)
+    def tarefa_tentar(tid: int):
+        with orq.sessoes.begin() as s:
+            t = s.get(Tarefa, tid)
+            if t is None:
+                raise HTTPException(404)
+            if t.status != "falhou":
+                raise HTTPException(409, "Só tarefas que falharam podem ser tentadas de novo.")
+            t.status, t.tentativas, t.erro, t.disponivel_em, t.concluido_em = "pendente", 0, None, None, None
+        return Response(headers={"HX-Refresh": "true"})
+
+    # ---- biblioteca de entregas ---------------------------------------------
+    @app.get("/entregas", response_class=HTMLResponse)
+    def biblioteca(request: Request, empresa: str = "", agente: str = "", q: str = "", galeria: int = 0):
+        with sessao() as s:
+            ultimas = select(func.max(Entrega.id)).group_by(Entrega.tarefa_id)
+            consulta = select(Entrega, Tarefa).join(Tarefa, Entrega.tarefa_id == Tarefa.id).where(Entrega.id.in_(ultimas))
+            eid = id_empresa(s, empresa)
+            if eid is not None:
+                consulta = consulta.where(Tarefa.empresa_id == eid)
+            if agente:
+                consulta = consulta.where(Tarefa.agente == agente.upper())
+            if q.strip():
+                termo = f"%{q.strip()}%"
+                consulta = consulta.where(or_(Entrega.conteudo.ilike(termo), Tarefa.titulo.ilike(termo)))
+            linhas = s.execute(consulta.order_by(Entrega.id.desc()).limit(200)).all()
+            itens = [{"e": e, "t": t} for e, t in linhas if not galeria or e.anexos]
+            ctx = {"itens": itens, "empresas": empresas_ativas(s), "empresas_map": mapa_empresas(s),
+                   "agentes": config.codigos_agentes(), "filtros": {"empresa": empresa, "agente": agente, "q": q, "galeria": galeria}}
+        return pagina(request, "entregas.html", ctx)
+
+    @app.get("/entregas/{eid}", response_class=HTMLResponse)
+    def entrega(request: Request, eid: int):
+        with sessao() as s:
+            e = s.get(Entrega, eid)
+            if e is None:
+                raise HTTPException(404, "Entrega não encontrada")
+            t = e.tarefa
+            versoes = t.entregas
+            ctx = {"e": e, "t": t, "versoes": versoes, "empresa": s.get(Empresa, t.empresa_id) if t.empresa_id else None}
+        return pagina(request, "entrega.html", ctx)
+
+    @app.get("/arquivos/{caminho:path}")
+    def arquivo(caminho: str):
+        base = config.pasta_dados.resolve()
+        alvo = (base / caminho).resolve()
+        if not alvo.is_relative_to(base) or not alvo.is_file():
+            raise HTTPException(404)
+        return FileResponse(alvo)
+
+    # ---- caixa de aprovação ------------------------------------------------
+    def previa(a: Aprovacao, empresas: dict[int, Empresa]) -> dict[str, Any]:
+        p = a.payload_json or {}
+        corpo = p.get("payload")
+        horario = next((str(p[c]) for c in CAMPOS_HORARIO if p.get(c)), None)
+        if isinstance(corpo, dict):
+            horario = horario or next((str(corpo[c]) for c in CAMPOS_HORARIO if corpo.get(c)), None)
+        imagens: list[str] = []
+        for fonte in (p, corpo if isinstance(corpo, dict) else {}):
+            for c in CAMPOS_IMAGEM:
+                v = fonte.get(c)
+                for item in (v if isinstance(v, list) else [v] if v else []):
+                    if isinstance(item, str):
+                        imagens.append(item)
+        diff = None
+        if a.acao_externa == "atualizar_playbook":
+            atual = orq.conhecimento.setores.get(str(p.get("setor")))
+            antes = atual.texto if atual else ""
+            diff = "\n".join(difflib.unified_diff(antes.splitlines(), str(p.get("conteudo") or "").splitlines(),
+                                                  "atual", "proposto", lineterm="", n=2)) if antes else None
+        url_imagem = [u for u in map(url_arquivo, imagens) if u]
+        return {"a": a, "p": p, "corpo": corpo, "horario": horario, "imagens": url_imagem, "diff": diff,
+                "empresa": empresas.get(a.empresa_id), "campos": cx.campos_editaveis(a)}
+
+    @app.get("/aprovacoes", response_class=HTMLResponse)
+    def caixa(request: Request, empresa: str = "", status: str = "pendente"):
+        with sessao() as s:
+            q = select(Aprovacao)
+            eid = id_empresa(s, empresa)
+            if eid is not None:
+                q = q.where(Aprovacao.empresa_id == eid)
+            if status != "todas":
+                q = q.where(Aprovacao.status == status)
+            itens = s.scalars(q.order_by(Aprovacao.id.desc() if status != "pendente" else Aprovacao.id).limit(200)).all()
+            mapa = mapa_empresas(s)
+            ctx = {"itens": [previa(a, mapa) for a in itens], "empresas": empresas_ativas(s),
+                   "filtros": {"empresa": empresa, "status": status}}
+        return pagina(request, "aprovacoes.html", ctx)
+
+    def cartao(request: Request, aid: int, aviso: str | None = None, editar: bool = False) -> HTMLResponse:
+        with sessao() as s:
+            a = s.get(Aprovacao, aid)
+            if a is None:
+                raise HTTPException(404)
+            ctx = {"i": previa(a, mapa_empresas(s)), "aviso": aviso, "editar": editar}
+        return fragmento(request, "_aprovacao.html", ctx, gatilho="aprovacoes-mudaram")
+
+    @app.get("/aprovacoes/{aid}/editar", response_class=HTMLResponse)
+    def aprovacao_editar(request: Request, aid: int):
+        return cartao(request, aid, editar=True)
+
+    @app.get("/aprovacoes/{aid}", response_class=HTMLResponse)
+    def aprovacao_cartao(request: Request, aid: int):
+        return cartao(request, aid)
+
+    @app.post("/aprovacoes/lote", dependencies=protegido)
+    async def aprovacao_lote(request: Request):
+        form = await request.form()
+        ids = [int(x) for x in form.getlist("ids") if str(x).isdigit()]
+        acao = form.get("acao")
+        comentario = str(form.get("comentario") or "")
+        erros = []
+        if not ids:
+            return erro(request, "Marque pelo menos um item.")
+        if acao == "rejeitar" and not comentario.strip():
+            return erro(request, "Para rejeitar em lote, escreva o motivo (vale para todos).")
+        for aid in ids:
+            try:
+                if acao == "aprovar":
+                    cx.aprovar(estado.amb, aid)
+                elif acao == "rejeitar":
+                    cx.rejeitar(estado.amb, aid, comentario)
+            except cx.ErroAprovacao as e:
+                erros.append(f"#{aid}: {e}")
+        if erros:
+            return erro(request, "; ".join(erros))
+        return Response(headers={"HX-Refresh": "true"})
+
+    @app.post("/aprovacoes/{aid}/aprovar", response_class=HTMLResponse, dependencies=protegido)
+    async def aprovacao_aprovar(request: Request, aid: int):
+        form = await request.form()
+        edicao = {k.removeprefix("campo__"): str(v) for k, v in form.items() if k.startswith("campo__")}
+        try:
+            res = cx.aprovar(estado.amb, aid, edicao or None, str(form.get("comentario") or "") or None)
+        except cx.ErroAprovacao as e:
+            return cartao(request, aid, aviso=str(e))
+        return cartao(request, aid, aviso=res.get("mensagem") if res.get("status") == "erro" else None)
+
+    @app.post("/aprovacoes/{aid}/rejeitar", response_class=HTMLResponse, dependencies=protegido)
+    async def aprovacao_rejeitar(request: Request, aid: int):
+        form = await request.form()
+        try:
+            cx.rejeitar(estado.amb, aid, str(form.get("comentario") or ""))
+        except cx.ErroAprovacao as e:
+            return cartao(request, aid, aviso=str(e))
+        return cartao(request, aid)
+
+    @app.post("/aprovacoes/{aid}/executar", response_class=HTMLResponse, dependencies=protegido)
+    def aprovacao_executar(request: Request, aid: int):
+        try:
+            res = cx.executar_acao_aprovada(estado.amb, aid)
+        except cx.ErroAprovacao as e:
+            return cartao(request, aid, aviso=str(e))
+        return cartao(request, aid, aviso=res.get("mensagem") if res.get("status") != "executada" else None)
+
+    # ---- empresas (perfis) -------------------------------------------------
+    @app.get("/empresas", response_class=HTMLResponse)
+    def empresas(request: Request):
+        orq.conhecimento.garantir_atual()
+        sincronizar_empresas(orq.sessoes, orq.conhecimento)
+        lista = sorted(orq.conhecimento.empresas.values(), key=lambda e: e.nome.lower())
+        return pagina(request, "empresas.html", {"lista": lista, "setores": sorted(orq.conhecimento.setores),
+                                                 "pasta": config.instalacao / "empresas"})
+
+    @app.get("/empresas/nova", response_class=HTMLResponse)
+    def empresa_nova(request: Request, nome: str = ""):
+        texto = perfis.texto_modelo(config, nome)
+        return pagina(request, "perfil.html", {"nova": True, "slug": "", "texto": texto, "pendencias": perfis.pendencias(texto),
+                                               "avisos": [], "setores": sorted(orq.conhecimento.setores), "copias": [], "nome": nome})
+
+    @app.get("/empresas/{slug}", response_class=HTMLResponse)
+    def empresa_editar(request: Request, slug: str, salvo: int = 0):
+        try:
+            emp = orq.conhecimento.empresa(slug)
+        except KeyError:
+            raise HTTPException(404, "Empresa não encontrada nesta máquina")
+        return pagina(request, "perfil.html", {
+            "nova": False, "slug": slug, "emp": emp, "texto": emp.texto, "pendencias": perfis.pendencias(emp.texto),
+            "avisos": perfis.avisos_do_texto(emp.texto, orq.conhecimento), "setores": sorted(orq.conhecimento.setores),
+            "copias": perfis.copias_anteriores(config, slug), "salvo": salvo, "memorias": _memorias_empresa(slug)})
+
+    def _memorias_empresa(slug: str) -> list[Memoria]:
+        with sessao() as s:
+            eid = id_empresa(s, slug)
+            return s.scalars(select(Memoria).where(Memoria.empresa_id == eid).order_by(Memoria.atualizado_em.desc()).limit(50)).all()
+
+    @app.post("/empresas/{slug}", dependencies=protegido)
+    async def empresa_salvar(request: Request, slug: str):
+        form = await request.form()
+        nova = slug == "nova"
+        alvo = str(form.get("slug") or "") if nova else slug
+        texto = str(form.get("texto") or "")
+        try:
+            res = perfis.salvar_perfil(config, orq.conhecimento, alvo, texto, nova=nova)
+        except perfis.ErroPerfil as e:
+            return pagina(request, "perfil.html", {
+                "nova": nova, "slug": alvo, "texto": texto, "pendencias": perfis.pendencias(texto), "erro": str(e),
+                "avisos": [], "setores": sorted(orq.conhecimento.setores), "copias": [], "nome": ""}, status=400)
+        sincronizar_empresas(orq.sessoes, orq.conhecimento)
+        destino = f"/empresas/{res.slug}?salvo=1"
+        if request.headers.get("hx-request"):
+            return Response(headers={"HX-Redirect": destino})
+        return RedirectResponse(destino, status_code=303)
+
+    @app.get("/empresas/{slug}/copia/{nome}", response_class=HTMLResponse)
+    def empresa_copia(request: Request, slug: str, nome: str):
+        perfis.validar_slug(slug)
+        if not re.fullmatch(rf"{re.escape(slug)}-[0-9-]+\.md", nome):
+            raise HTTPException(404)
+        arq = config.pasta_dados / "backups" / "empresas" / nome
+        if not arq.is_file():
+            raise HTTPException(404)
+        return Response(arq.read_text(encoding="utf-8"), media_type="text/plain; charset=utf-8")
+
+    @app.post("/empresas/{slug}/memoria/{mid}/apagar", dependencies=protegido)
+    def memoria_apagar(slug: str, mid: int):
+        with orq.sessoes.begin() as s:
+            m = s.get(Memoria, mid)
+            eid = id_empresa(s, slug)
+            if m is None or m.empresa_id != eid:
+                raise HTTPException(404)
+            s.delete(m)
+        return Response("")
+
+    # ---- custos --------------------------------------------------------------
+    @app.get("/custos", response_class=HTMLResponse)
+    def custos(request: Request, dias: int = 30):
+        desde = agora() - timedelta(days=max(1, min(dias, 365)))
+        with sessao() as s:
+            mapa = mapa_empresas(s)
+            por_empresa = s.execute(
+                select(LogExecucao.empresa_id, func.sum(LogExecucao.custo_usd),
+                       func.sum(LogExecucao.tokens_entrada + LogExecucao.tokens_saida), func.count(LogExecucao.id))
+                .where(LogExecucao.criado_em >= desde, LogExecucao.tipo == "llm").group_by(LogExecucao.empresa_id)).all()
+            por_agente = s.execute(
+                select(LogExecucao.agente, LogExecucao.nome, func.sum(LogExecucao.custo_usd),
+                       func.sum(LogExecucao.tokens_entrada + LogExecucao.tokens_saida), func.count(LogExecucao.id))
+                .where(LogExecucao.criado_em >= desde, LogExecucao.tipo == "llm")
+                .group_by(LogExecucao.agente, LogExecucao.nome).order_by(func.sum(LogExecucao.custo_usd).desc())).all()
+            por_dia = s.execute(
+                select(func.date(LogExecucao.criado_em), func.sum(LogExecucao.custo_usd))
+                .where(LogExecucao.criado_em >= desde, LogExecucao.tipo == "llm")
+                .group_by(func.date(LogExecucao.criado_em)).order_by(func.date(LogExecucao.criado_em).desc())).all()
+            hoje = agora().replace(hour=0, minute=0, second=0, microsecond=0)
+            tokens_hoje = dict(s.execute(
+                select(LogExecucao.empresa_id, func.sum(LogExecucao.tokens_entrada + LogExecucao.tokens_saida))
+                .where(LogExecucao.criado_em >= hoje).group_by(LogExecucao.empresa_id)).all())
+        orcamento = int(config.limites.get("orcamento_diario_tokens_por_empresa", 0) or 0)
+        total = sum(c or 0 for _, c, _, _ in por_empresa)
+        maximo_dia = max([c or 0 for _, c in por_dia] or [0]) or 1
+        return pagina(request, "custos.html", {
+            "dias": dias, "total": total, "por_empresa": [(mapa.get(e), c or 0, t or 0, n, tokens_hoje.get(e, 0)) for e, c, t, n in por_empresa],
+            "por_agente": por_agente, "por_dia": por_dia, "maximo_dia": maximo_dia, "orcamento": orcamento})
+
+    # ---- sistema -------------------------------------------------------------
+    @app.get("/sistema", response_class=HTMLResponse)
+    def sistema(request: Request, chave: int = 0):
+        from ..verificacao import verificar
+
+        rel = verificar(config)
+        vivos = sum(1 for th in orq._threads if th.is_alive())
+        return pagina(request, "sistema.html", {
+            "rel": rel, "trabalhadores": vivos, "raiz": config.raiz, "instalacao": config.instalacao,
+            "chave_anthropic": bool(os.environ.get("ANTHROPIC_API_KEY", "").strip()), "chave_salva": chave,
+            "pode_desligar": estado.servidor is not None})
+
+    @app.post("/sistema/chave", dependencies=protegido)
+    async def sistema_chave(request: Request):
+        form = await request.form()
+        valor = str(form.get("valor") or "").strip()
+        if not valor:
+            return erro(request, "Cole a chave no campo.")
+        try:
+            gravar_variavel_env(config.instalacao / ".env", "ANTHROPIC_API_KEY", valor)
+        except ValueError as e:
+            return erro(request, str(e))
+        os.environ["ANTHROPIC_API_KEY"] = valor
+        orq.executor.fabrica._cache.pop("anthropic", None)  # próximo uso cria o cliente com a chave nova
+        return Response(headers={"HX-Redirect": "/sistema?chave=1"})
+
+    @app.post("/sistema/desligar", dependencies=protegido)
+    def sistema_desligar(request: Request):
+        if estado.servidor is None:
+            raise HTTPException(409, "Este servidor não pode ser desligado pela tela.")
+        threading.Timer(0.5, lambda: setattr(estado.servidor, "should_exit", True)).start()
+        return erro(request, "Desligando… pode fechar esta aba. Para abrir de novo, use o atalho.")
+
+    @app.exception_handler(HTTPException)
+    async def erro_http(request: Request, exc: HTTPException):
+        if request.headers.get("hx-request"):
+            return erro(request, str(exc.detail or "Erro"))
+        return HTMLResponse(f"<h1>{exc.status_code}</h1><p>{Markup.escape(str(exc.detail))}</p><p><a href='/'>Voltar</a></p>",
+                            status_code=exc.status_code)
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return Response(status_code=204)
+
+    return app

@@ -1,0 +1,36 @@
+{% extends "base.html" %}{% block titulo %}T-{{ t.id }}{% endblock %}
+{% block conteudo %}
+<p class="migalha"><a href="/tarefas">Quadro</a>{% if pai %} › <a href="/tarefas/{{ pai.id }}">T-{{ pai.id }} (ordem)</a>{% endif %} › T-{{ t.id }}</p>
+<h1>{{ t.agente }} · {{ t.titulo }}</h1>
+<p class="meta">{{ STATUS[t.status][0] }} {{ STATUS[t.status][1] }} · {{ empresa.nome if empresa else "sem empresa" }} · criada {{ t.criado_em|data }} por {{ t.criado_por }}
+  · tentativas {{ t.tentativas }} · US$ {{ '%.4f'|format(t.custo_usd or 0) }} · {{ t.tokens or 0 }} tokens</p>
+<div class="acoes">
+  {% if t.status in ('pendente', 'aguardando_revisao', 'falhou') %}<button class="secundario" hx-post="/tarefas/{{ t.id }}/cancelar" hx-confirm="Cancelar esta tarefa{% if not t.tarefa_pai_id %} e as que estão na fila desta ordem{% endif %}?">Cancelar</button>{% endif %}
+  {% if t.status == 'falhou' %}<button hx-post="/tarefas/{{ t.id }}/tentar">Tentar de novo</button>{% endif %}
+  {% if not t.tarefa_pai_id %}<a class="botao secundario" href="/tarefas?ordem={{ t.id }}">Ver a ordem no quadro</a>{% endif %}
+</div>
+{% if t.erro %}<div class="aviso erro">{{ t.erro }}</div>{% endif %}
+<details {{ 'open' if not t.entregas }}><summary>Instrução e contexto</summary>
+  <div class="texto-simples caixa">{{ t.instrucao }}</div>
+  {% if t.contexto_json %}<pre>{{ t.contexto_json|json }}</pre>{% endif %}
+  {% if t.dependencias %}<p>Depende de: {% for d in t.dependencias %}<a href="/tarefas/{{ d }}">T-{{ d }}</a> {% endfor %}</p>{% endif %}
+</details>
+{% if aprov %}<h2>Itens de aprovação</h2><ul>{% for a in aprov %}<li><a href="/aprovacoes?status=todas">#{{ a.id }}</a> {{ a.acao_externa }} — {{ a.status }}</li>{% endfor %}</ul>{% endif %}
+{% for e in t.entregas|reverse %}
+  <article class="entrega {{ 'antiga' if not loop.first }}">
+    <h2>Entrega v{{ e.versao }} <small>{{ e.criado_em|data }} · {{ e.tipo }}</small> <a href="/entregas/{{ e.id }}">abrir</a></h2>
+    {% if loop.first %}{% set d = e.dados_json or {} %}
+      {% if d.resumo %}<p><b>Resumo:</b> {{ d.resumo }}</p>{% endif %}
+      <div class="md">{{ e.conteudo|md }}</div>
+      {% for campo, rotulo in [('pendencias','Pendências'),('suposicoes','Suposições'),('fontes','Fontes'),('acoes_externas_propostas','Ações externas propostas'),('sugestoes_de_subtarefa','Sugestões de subtarefa')] %}
+        {% if d[campo] %}<h3>{{ rotulo }}</h3><ul>{% for item in d[campo] %}<li>{% if item is mapping %}<pre>{{ item|json }}</pre>{% else %}{{ item }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+      {% endfor %}
+    {% else %}<details><summary>ver versão anterior</summary><div class="md">{{ e.conteudo|md }}</div>{% if e.nota_revisao %}<p><b>Nota de revisão:</b> {{ e.nota_revisao }}</p>{% endif %}</details>{% endif %}
+  </article>
+{% endfor %}
+{% if filhas %}<h2>Tarefas desta ordem</h2><ul class="progresso">{% for f in filhas %}<li>{{ STATUS[f.status][0] }} <a href="/tarefas/{{ f.id }}">T-{{ f.id }} {{ f.agente }} · {{ f.titulo }}</a></li>{% endfor %}</ul>{% endif %}
+{% if logs %}<details><summary>Registro de execução ({{ logs|length }})</summary>
+<table class="tabela"><tr><th>quando</th><th>tipo</th><th>nome</th><th>tokens (entr./saída/cache)</th><th>US$</th><th>ms</th><th>erro</th></tr>
+{% for l in logs %}<tr><td>{{ l.criado_em|data('%d/%m %H:%M:%S') }}</td><td>{{ l.tipo }}</td><td>{{ l.nome }}</td><td>{{ l.tokens_entrada }}/{{ l.tokens_saida }}/{{ l.tokens_cache_leitura }}</td><td>{{ '%.4f'|format(l.custo_usd) }}</td><td>{{ l.duracao_ms }}</td><td>{{ (l.erro or '')[:200] }}</td></tr>{% endfor %}
+</table></details>{% endif %}
+{% endblock %}

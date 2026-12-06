@@ -83,6 +83,7 @@ class Aprovacao(Base):
     acao_externa: Mapped[str] = mapped_column(String(60))  # enviar_email | enviar_whatsapp | publicar_post | crm_marcar_perdido ...
     categoria: Mapped[str | None] = mapped_column(String(80))  # usada pelas liberações de autonomia
     payload_json: Mapped[dict] = mapped_column(JSON, default=dict)  # exatamente o que será executado
+    payload_original: Mapped[dict | None] = mapped_column(JSON)  # o que o agente propôs, quando o usuário editou
     status: Mapped[str] = mapped_column(String(20), default="pendente", index=True)
     comentario_usuario: Mapped[str | None] = mapped_column(Text)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora)

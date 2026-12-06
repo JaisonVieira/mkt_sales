@@ -108,6 +108,44 @@ perfil, o playbook e a memória.
 Limites (em `config.yaml > limites`): 25 chamadas de ferramenta por tarefa, 10 min por tarefa, 3 tentativas
 (erros definitivos, como credencial inválida, falham na hora), orçamento diário de tokens por empresa.
 
+## Interface (Fase 3)
+
+```bash
+uv run agentes abrir
+```
+Abre `http://localhost:8765` no navegador e já liga os agentes. Se o sistema já estiver aberto, só abre o
+navegador. `uv run agentes desligar` (ou o botão em Sistema) desliga.
+
+| Tela | O que faz |
+|---|---|
+| Chat | ordens ao Supervisor para uma empresa ou Todas; acompanha o andamento ao vivo |
+| Aprovações | prévia fiel (texto, destino, horário, arte); Aprovar / Editar e aprovar / Rejeitar com motivo; lote; filtro por empresa |
+| Tarefas | quadro por status; detalhe com instrução, versões da entrega e registro de execução; cancelar / tentar de novo |
+| Entregas | biblioteca com busca, filtros e galeria de artes |
+| Empresas | edição dos perfis (com lista do que falta preencher, cópia de cada versão anterior) e empresa nova pelo modelo |
+| Custos | por empresa, agente/modelo e dia; consumo do orçamento diário |
+| Sistema | versão, verificação, chave da Anthropic (gravada só no `.env` da pasta de dados) e Desligar |
+
+Regras que a interface garante:
+- só executa o que tem `status = aprovada`; ações sem canal ligado ficam aprovadas, aguardando a Fase 4/5;
+- rejeições e edições viram memória da empresa;
+- playbook aprovado é gravado em `<pasta de dados>/setores/`; o arquivo do código nunca é reescrito;
+- só aceita acesso desta máquina, e todo clique que muda algo leva um token da sessão (outro site aberto no
+  navegador não consegue aprovar nada).
+
+### Atalho e outras máquinas (Windows)
+- **Sua máquina (com Git):** `uv run agentes atalho` cria o atalho "Agentes" na Área de Trabalho (abre sem
+  janela preta). Para atualizar: `instalador\windows\Atualizar pelo Git.bat` (ou `git pull` + `uv sync`).
+- **Outra máquina (sem acesso ao repositório):**
+  ```bash
+  uv run agentes pacote -e clinica-valeria-avanzi
+  ```
+  Gera um `.zip` com o programa (sem histórico do Git, sem `.env`, sem banco) e só os perfis escolhidos.
+  Na outra máquina: extrair e dar dois cliques em `Instalar ou Atualizar.bat`. A primeira vez instala tudo e
+  cria o atalho; as próximas só trocam o programa, mantendo perfis, histórico, aprovações e chaves.
+  Se o atalho não abrir nada: `instalador\windows\Abrir Agentes (com janela).bat` mostra o erro;
+  o registro fica em `<pasta de dados>/data/logs/sistema.log`.
+
 ## Modelos
 
 Em `config.yaml > agentes`: Opus 5.5 para SUP, ESP, EST e GUA; Haiku 5.5 para o CRM; Sonnet 5.5 para os demais.
