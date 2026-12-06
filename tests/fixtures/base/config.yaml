@@ -1,0 +1,11 @@
+caminhos: {supervisor: 02_SUPERVISOR.md, agentes: agentes, empresas: empresas, setores: setores, protocolos: protocolos, dados: data}
+llm:
+  padrao: {provedor: anthropic, modelo: claude-sonnet-5-5, esforco: medium, max_tokens: 4000}
+  precos_usd_por_mtok:
+    claude-sonnet-5-5: {entrada: 2.00, saida: 10.00, cache_leitura: 0.10, cache_escrita: 2.50}
+grupos_ferramentas:
+  base: [ler_perfil, ler_playbook, ler_memoria, gravar_memoria]
+agentes:
+  SUP: {ferramentas: ["@base", criar_tarefa]}
+  RED: {provedor: ollama, modelo: "qwen2.5:14b", ferramentas: ["@base"]}
+limites: {memoria_max_tokens: 1500}

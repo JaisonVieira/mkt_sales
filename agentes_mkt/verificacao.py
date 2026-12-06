@@ -1,0 +1,252 @@
+"""`agentes check`: valida configuração, prompts, perfis, playbooks, banco e (opcional) a rede."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import unicodedata
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .catalogo import SO_CODIGO, ferramenta_conhecida
+from .config import Config, nome_variavel_empresa
+from .conhecimento import Conhecimento
+
+OK, INFO, AVISO, ERRO = "ok", "info", "aviso", "erro"
+ICONE = {OK: "✅", INFO: "ℹ️ ", AVISO: "⚠️ ", ERRO: "❌"}
+
+
+@dataclass
+class Relatorio:
+    itens: list[tuple[str, str, str]] = field(default_factory=list)  # (nivel, seção, mensagem)
+
+    def add(self, nivel: str, secao: str, msg: str) -> None:
+        self.itens.append((nivel, secao, msg))
+
+    @property
+    def erros(self) -> int:
+        return sum(1 for n, _, _ in self.itens if n == ERRO)
+
+    @property
+    def avisos(self) -> int:
+        return sum(1 for n, _, _ in self.itens if n == AVISO)
+
+    def texto(self, detalhado: bool = False) -> str:
+        linhas, secao_atual = [], None
+        for nivel, secao, msg in self.itens:
+            if nivel == INFO and not detalhado:
+                continue
+            if secao != secao_atual:
+                linhas.append(f"\n[{secao}]")
+                secao_atual = secao
+            linhas.append(f"  {ICONE[nivel]} {msg}")
+        linhas.append(f"\nResultado: {self.erros} erro(s), {self.avisos} aviso(s).")
+        return "\n".join(linhas)
+
+
+def _normalizar_titulo(t: str) -> tuple[str | None, str]:
+    """'## 8. Regulação e ética (x)' -> ('8', 'regulacao e etica')"""
+    m = re.match(r"^\s*(\d+)[.)]\s*", t)
+    numero = m.group(1) if m else None
+    t = re.sub(r"^\s*\d+[.)]\s*", "", t)
+    t = re.sub(r"\(.*?\)", "", t)
+    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
+    return numero, re.sub(r"\s+", " ", t).strip().lower()
+
+
+def _secoes(texto: str) -> list[tuple[str | None, str]]:
+    return [_normalizar_titulo(m) for m in re.findall(r"^##\s+(.+?)\s*$", texto, re.M)]
+
+
+def _secoes_faltando(texto: str, modelo: Path) -> list[str]:
+    """Seção do modelo conta como presente se houver uma com o mesmo número ou a mesma 1ª palavra."""
+    if not modelo.exists():
+        return []
+    presentes = _secoes(texto)
+    numeros = {n for n, _ in presentes if n}
+    primeiras = {t.split()[0] for _, t in presentes if t}
+    faltando = []
+    for n, t in _secoes(modelo.read_text(encoding="utf-8")):
+        if (n and n in numeros) or (t and t.split()[0] in primeiras):
+            continue
+        faltando.append(t)
+    return faltando
+
+
+def _tem_credencial_anthropic() -> bool:
+    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
+        return True
+    perfil = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "anthropic"
+    return perfil.is_dir() and any(perfil.iterdir())
+
+
+def verificar(config: Config, rede: bool = False) -> Relatorio:
+    r = Relatorio()
+    c = config
+
+    # --- Pastas -------------------------------------------------------------
+    S = "Pastas"
+    for chave in ("agentes", "empresas", "setores", "protocolos"):
+        p = c.caminho(chave)
+        r.add(OK if p.is_dir() else ERRO, S, f"{chave}/ {'encontrada' if p.is_dir() else 'NÃO encontrada'} ({p})")
+    sup = c.caminho("supervisor")
+    r.add(OK if sup.exists() else ERRO, S, f"{sup.name} {'encontrado' if sup.exists() else 'NÃO encontrado'}")
+
+    k = Conhecimento(c)
+    for aviso in k.avisos:
+        r.add(AVISO, "Leitura", aviso)
+
+    # --- Agentes ------------------------------------------------------------
+    S = "Agentes"
+    if k.supervisor and k.supervisor.codigo != "SUP":
+        r.add(ERRO, S, f"{sup.name} declara o código {k.supervisor.codigo}; esperado SUP")
+    no_config = set(c.codigos_agentes())
+    com_prompt = set(k.agentes)
+    for cod in sorted(com_prompt & no_config):
+        ag = k.agentes[cod]
+        try:
+            ca = c.agente(cod)
+            r.add(OK, S, f"{cod} — {ag.nome} ({ag.caminho.name}) → {ca.provedor}/{ca.modelo}, {len(ca.ferramentas)} ferramentas")
+        except KeyError as e:
+            r.add(ERRO, S, f"{cod}: {e}")
+    for cod in sorted(no_config - com_prompt):
+        r.add(ERRO, S, f"{cod} está em config.yaml mas não tem prompt (agentes/*.md com '# AGENTE: {cod} — ...')")
+    for cod in sorted(com_prompt - no_config):
+        r.add(AVISO, S, f"{cod} tem prompt ({k.agentes[cod].caminho.name}) mas não está em config.yaml > agentes; não será usado")
+
+    # --- Ferramentas --------------------------------------------------------
+    S = "Ferramentas"
+    problemas = 0
+    for cod in sorted(no_config):
+        try:
+            lista = c.agente(cod).ferramentas
+        except KeyError:
+            continue
+        for f in lista:
+            if f in SO_CODIGO:
+                r.add(ERRO, S, f"{cod}: '{f}' é exclusiva do código e não pode ser dada a agente")
+                problemas += 1
+            elif not ferramenta_conhecida(f):
+                r.add(AVISO, S, f"{cod}: ferramenta desconhecida '{f}' (erro de digitação?)")
+                problemas += 1
+    if not problemas:
+        r.add(OK, S, "todas as ferramentas de config.yaml são conhecidas")
+
+    # --- Protocolos ---------------------------------------------------------
+    S = "Protocolos"
+    nomes = [p.caminho.name for p in k.protocolos]
+    if nomes:
+        r.add(OK, S, f"{len(nomes)} protocolo(s) injetados em todos os agentes: {', '.join(nomes)}")
+    else:
+        r.add(ERRO, S, "nenhum protocolo em protocolos/")
+    if "formato-tarefa.md" not in nomes:
+        r.add(ERRO, S, "protocolos/formato-tarefa.md não encontrado (define o JSON de tarefa e de entrega)")
+
+    # --- Empresas e playbooks -----------------------------------------------
+    S = "Empresas"
+    modelo_perfil = c.caminho("empresas") / "_MODELO_PERFIL_EMPRESA.md"
+    modelo_playbook = c.caminho("setores") / "_MODELO_PLAYBOOK_SETOR.md"
+    if not modelo_perfil.exists():
+        r.add(AVISO, S, "empresas/_MODELO_PERFIL_EMPRESA.md não encontrado (usado para cadastrar empresa nova)")
+    if not k.empresas:
+        r.add(ERRO, S, "nenhum perfil em empresas/")
+    usados: set[str] = set()
+    for slug, emp in sorted(k.empresas.items()):
+        rotulo = f"{slug} ({emp.nome})"
+        if not emp.setor:
+            r.add(ERRO, S, f"{rotulo}: campo 'setor:' ausente ou não preenchido")
+            continue
+        usados.add(emp.setor)
+        if emp.setor in k.setores:
+            r.add(OK, S, f"{rotulo} → setores/{emp.setor}.md")
+        else:
+            r.add(ERRO, S, f"{rotulo}: aponta para setores/{emp.setor}.md, que NÃO existe "
+                           f"(crie a partir de _MODELO_PLAYBOOK_SETOR.md ou peça ao Supervisor)")
+        if emp.slug_declarado and emp.slug_declarado != slug:
+            r.add(AVISO, S, f"{rotulo}: o perfil declara 'slug: {emp.slug_declarado}', mas o arquivo é {emp.caminho.name}. "
+                            f"Vale o nome do arquivo; renomeie um dos dois para ficarem iguais")
+        if emp.pendencias:
+            r.add(AVISO, S, f"{rotulo}: {emp.pendencias} campo(s) [PREENCHER] no perfil")
+        faltam = _secoes_faltando(emp.texto, modelo_perfil)
+        if faltam:
+            r.add(AVISO, S, f"{rotulo}: seções do modelo ausentes no perfil: {', '.join(faltam)}")
+        r.add(INFO, S, f"{rotulo}: credencial Pipedrive em {nome_variavel_empresa('PIPEDRIVE_TOKEN', slug)} (usada na Fase 4)")
+
+    S = "Setores"
+    if not modelo_playbook.exists():
+        r.add(AVISO, S, "setores/_MODELO_PLAYBOOK_SETOR.md não encontrado (usado para criar playbook de setor novo)")
+    for slug, setor in sorted(k.setores.items()):
+        faltam = _secoes_faltando(setor.texto, modelo_playbook)
+        if faltam:
+            r.add(AVISO, S, f"{slug}: seções do modelo ausentes no playbook: {', '.join(faltam)}")
+        else:
+            r.add(OK, S, f"{slug}: todas as seções do modelo presentes")
+        if slug not in usados:
+            r.add(INFO, S, f"{slug}: nenhum perfil usa este playbook ainda")
+
+    # --- LLM ----------------------------------------------------------------
+    S = "LLM"
+    provedores: dict[str, set[str]] = {}
+    for cod in no_config:
+        try:
+            ca = c.agente(cod)
+        except KeyError:
+            continue
+        provedores.setdefault(ca.provedor, set()).add(ca.modelo)
+        if ca.provedor not in ("anthropic", "ollama"):
+            r.add(ERRO, S, f"{cod}: provedor '{ca.provedor}' desconhecido (use anthropic ou ollama)")
+        if ca.provedor == "anthropic" and not c.preco(ca.modelo):
+            r.add(AVISO, S, f"{cod}: modelo {ca.modelo} sem preço em llm.precos_usd_por_mtok; o custo aparecerá como 0")
+    for prov, modelos in sorted(provedores.items()):
+        r.add(OK, S, f"{prov}: {', '.join(sorted(modelos))}")
+    if "anthropic" in provedores:
+        if _tem_credencial_anthropic():
+            r.add(OK, S, "credencial Anthropic encontrada")
+        else:
+            r.add(AVISO, S, "credencial Anthropic não encontrada: rode `ant auth login` ou preencha ANTHROPIC_API_KEY no .env"
+                            + ("" if shutil.which("ant") else " (o CLI `ant` não está instalado)"))
+
+    if rede:
+        _verificar_rede(c, provedores, r)
+
+    # --- Banco --------------------------------------------------------------
+    S = "Banco"
+    try:
+        from .db import iniciar_banco, sincronizar_empresas
+
+        fabrica = iniciar_banco(c)
+        res = sincronizar_empresas(fabrica, k)
+        r.add(OK, S, f"{c.pasta_dados / 'sistema.db'} pronto")
+        for chave, slugs in res.items():
+            if slugs:
+                r.add(OK, S, f"empresas {chave}: {', '.join(slugs)}")
+    except Exception as e:  # noqa: BLE001 — mostrar qualquer falha de banco de forma legível
+        r.add(ERRO, S, f"falha ao abrir/criar o banco: {e}")
+
+    return r
+
+
+def _verificar_rede(c: Config, provedores: dict[str, set[str]], r: Relatorio) -> None:
+    S = "Rede"
+    if "anthropic" in provedores:
+        try:
+            import anthropic
+
+            cli = anthropic.Anthropic()
+            for m in sorted(provedores["anthropic"]):
+                info = cli.models.retrieve(m)
+                r.add(OK, S, f"Anthropic: {m} disponível ({info.display_name})")
+        except Exception as e:  # noqa: BLE001
+            r.add(ERRO, S, f"Anthropic: {type(e).__name__}: {e}")
+    if "ollama" in provedores:
+        from .llm.provedor_ollama import ProvedorOllama
+
+        o = c.llm.get("ollama", {})
+        try:
+            instalados = ProvedorOllama(url=o.get("url", "http://localhost:11434")).verificar()
+            for m in sorted(provedores["ollama"]):
+                ok = any(i == m or i.startswith(m + ":") for i in instalados)
+                r.add(OK if ok else ERRO, S, f"Ollama: {m} {'instalado' if ok else 'NÃO instalado (ollama pull ' + m + ')'}")
+        except Exception as e:  # noqa: BLE001
+            r.add(ERRO, S, f"Ollama: não respondeu em {o.get('url')}: {e}")

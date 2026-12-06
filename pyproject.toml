@@ -1,0 +1,29 @@
+[project]
+name = "agentes-mkt"
+version = "0.1.0"
+description = "Sistema local de agentes de marketing e pré-vendas, multiempresa e independente de setor"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=0.75",
+    "httpx>=0.27",
+    "python-dotenv>=1.0",
+    "pyyaml>=6.0",
+    "sqlalchemy>=2.0",
+]
+
+[project.scripts]
+agentes = "agentes_mkt.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["agentes_mkt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

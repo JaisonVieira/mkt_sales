@@ -1,0 +1,116 @@
+# Configuração do sistema de agentes. Nada de conhecimento de setor aqui:
+# isso vive em empresas/, setores/, agentes/ e protocolos/.
+
+caminhos:
+  supervisor: 02_SUPERVISOR.md
+  agentes: agentes
+  empresas: empresas
+  setores: setores
+  protocolos: protocolos
+  dados: data              # sistema.db, arte/, backups/
+
+servidor:
+  host: 127.0.0.1
+  porta: 8765
+
+# ---------------------------------------------------------------------------
+# LLM: provedor e modelo escolhidos por agente.
+# provedor: anthropic | ollama
+# esforco (só anthropic): low | medium | high | xhigh | max
+# ---------------------------------------------------------------------------
+llm:
+  padrao:
+    provedor: anthropic
+    modelo: claude-sonnet-5-5
+    esforco: medium
+    max_tokens: 16000
+  # Se o modelo recusar por política de segurança, a API refaz a chamada num modelo
+  # alternativo escolhido por ela mesma (beta server-side-fallback). false desliga.
+  fallback_em_recusa: true
+  ollama:
+    url: http://localhost:11434
+    timeout_s: 600
+  # Preços em US$ por milhão de tokens, para o painel de Custos.
+  # cache_escrita = 1,25 × entrada (TTL 5 min). Modelos ollama custam 0.
+  precos_usd_por_mtok:
+    claude-opus-5-5:   {entrada: 4.00, saida: 20.00, cache_leitura: 0.20, cache_escrita: 5.00}
+    claude-sonnet-5-5: {entrada: 2.00, saida: 10.00, cache_leitura: 0.10, cache_escrita: 2.50}
+    claude-haiku-5-5:  {entrada: 0.10, saida: 0.50,  cache_leitura: 0.01, cache_escrita: 0.125}
+
+# ---------------------------------------------------------------------------
+# Grupos de ferramentas (use "@grupo" na lista de um agente).
+# ---------------------------------------------------------------------------
+grupos_ferramentas:
+  base: [ler_perfil, ler_playbook, ler_memoria, gravar_memoria]
+  web: [buscar_web, ler_pagina]
+  crm_leitura: [crm_buscar, crm_listar_negocios, crm_ler_historico]
+  crm_notas_atividades: [crm_criar_nota, crm_criar_atividade, crm_atualizar_atividade]
+  crm_escrita: [crm_criar_pessoa, crm_atualizar_pessoa, crm_criar_organizacao, crm_atualizar_organizacao,
+                crm_criar_lead, crm_atualizar_lead, crm_criar_negocio, crm_atualizar_negocio]
+  # Viram item na Caixa de Aprovação; nunca executam direto.
+  crm_propor: [crm_propor_exclusao, crm_propor_mescla, crm_propor_perdido]
+
+# ---------------------------------------------------------------------------
+# Agentes: modelo e ferramentas. O prompt de cada um vem de agentes/*.md
+# (o código no cabeçalho "# AGENTE: XXX — Nome" liga o arquivo a esta entrada).
+# Modelo forte para SUP, ESP, EST, GUA; mais barato para CRM, SDR e volume.
+# ---------------------------------------------------------------------------
+agentes:
+  SUP:
+    modelo: claude-opus-5-5
+    esforco: high
+    ferramentas: ["@base", criar_tarefa, "@crm_leitura"]
+  EST:
+    modelo: claude-opus-5-5
+    esforco: high
+    ferramentas: ["@base", "@web"]
+  ESP:
+    modelo: claude-opus-5-5
+    esforco: high
+    ferramentas: ["@base", "@web", "@crm_leitura", "@crm_notas_atividades", email_ler_threads,
+                  email_criar_rascunho, whatsapp_preparar_mensagem]
+  GUA:
+    modelo: claude-opus-5-5
+    esforco: high
+    ferramentas: ["@base", "@web", propor_atualizacao_playbook]
+  PES:
+    ferramentas: ["@base", "@web", propor_atualizacao_playbook]
+  RED:
+    ferramentas: ["@base", "@web", email_criar_rascunho, gerar_pdf, site_criar_rascunho, redes_agendar_post]
+  ART:
+    ferramentas: ["@base", gerar_imagem, compor_arte, gerar_pdf, redes_agendar_post]
+  PRE:
+    ferramentas: ["@base", "@crm_leitura", "@crm_notas_atividades", email_ler_threads, email_criar_rascunho,
+                  whatsapp_preparar_mensagem]
+  NUT:
+    ferramentas: ["@base", "@crm_leitura", "@crm_notas_atividades", email_criar_rascunho, whatsapp_preparar_mensagem]
+  SDR:
+    ferramentas: ["@base", "@web", "@crm_leitura", crm_criar_lead, email_criar_rascunho]
+  CRM:
+    modelo: claude-haiku-5-5
+    esforco: medium
+    ferramentas: ["@base", "@crm_leitura", "@crm_notas_atividades", "@crm_escrita", "@crm_propor", email_ler_threads]
+  ANA:
+    ferramentas: ["@base", "@web", "@crm_leitura", ler_metricas]
+  # Exemplo 100% local (sem custo):
+  # NUT: {provedor: ollama, modelo: "qwen2.5:14b", ferramentas: [...]}
+
+# Ferramentas opcionais ligadas por empresa (ex.: canva_* para o ART) entram na Fase 5.
+
+limites:
+  max_chamadas_ferramenta_por_tarefa: 25
+  timeout_tarefa_s: 600
+  max_tentativas: 3
+  max_devolucoes_revisao: 2
+  orcamento_diario_tokens_por_empresa: 2000000
+  memoria_max_tokens: 1500
+
+# Rotinas: todas desligadas por padrão; ligar por empresa (Fase 6).
+rotinas:
+  revisao_carteira:      {ligada: false, cron: "0 8 * * *",        empresas: []}
+  novos_leads:           {ligada: false, cron: "*/30 8-18 * * 1-5", empresas: []}
+  plano_semanal:         {ligada: false, cron: "0 8 * * 1",        empresas: []}
+  lote_prospeccao:       {ligada: false, cron: "0 9 * * 2",        empresas: []}
+  higiene_crm:           {ligada: false, cron: "0 18 * * *",       empresas: []}
+  relatorio_semanal:     {ligada: false, cron: "0 17 * * 5",       empresas: []}
+  radar_mensal:          {ligada: false, cron: "0 9 1 * *",        empresas: []}
