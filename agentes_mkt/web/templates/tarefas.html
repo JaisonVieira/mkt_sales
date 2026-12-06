@@ -1,16 +1,25 @@
-{% extends "base.html" %}{% block titulo %}Tarefas{% endblock %}
+{% extends "base.html" %}{% block titulo %}Quadro{% endblock %}
 {% block conteudo %}
-<h1>Quadro de tarefas</h1>
+<h1>Quadro</h1>
+<div class="abas">
+  <a href="/tarefas?visao=agentes&empresa={{ filtros.empresa }}" class="{{ 'ativo' if visao == 'agentes' }}">O que cada agente está fazendo</a>
+  <a href="/tarefas?visao=status&empresa={{ filtros.empresa }}" class="{{ 'ativo' if visao == 'status' }}">Tarefas por situação</a>
+</div>
 <form method="get" class="filtros">
+  <input type="hidden" name="visao" value="{{ visao }}">
   {% include "_filtro_empresa.html" %}
+  {% if visao == 'status' %}
   <select name="agente" onchange="this.form.submit()">
     <option value="">Todos os agentes</option>
     {% for a in agentes %}<option {{ 'selected' if filtros.agente == a }}>{{ a }}</option>{% endfor %}
   </select>
-  {% if filtros.ordem %}<input type="hidden" name="ordem" value="{{ filtros.ordem }}"><a href="/tarefas">ordem T-{{ filtros.ordem }} ✕</a>{% endif %}
+  {% if filtros.ordem %}<input type="hidden" name="ordem" value="{{ filtros.ordem }}"><a href="/tarefas?visao=status">ordem T-{{ filtros.ordem }} ✕</a>{% endif %}
   <span class="dica">Concluídas e canceladas: últimos 7 dias. Atualiza sozinho.</span>
+  {% else %}
+  <span class="dica">Ao vivo (atualiza a cada 3 s). Feitas: últimas 24 h. Nada sai para fora sem passar pela sua aprovação.</span>
+  {% endif %}
 </form>
-<div id="quadro" hx-get="/tarefas/quadro?empresa={{ filtros.empresa }}&agente={{ filtros.agente }}&ordem={{ filtros.ordem }}" hx-trigger="every 4s" hx-swap="innerHTML">
-  {% include "_quadro.html" %}
+<div id="quadro" hx-get="/tarefas/quadro?visao={{ visao }}&empresa={{ filtros.empresa }}&agente={{ filtros.agente }}&ordem={{ filtros.ordem }}" hx-trigger="every {{ '3s' if visao == 'agentes' else '4s' }}" hx-swap="innerHTML">
+  {% include "_quadro_agentes.html" if visao == 'agentes' else "_quadro.html" %}
 </div>
 {% endblock %}

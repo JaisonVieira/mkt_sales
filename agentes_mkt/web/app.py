@@ -300,16 +300,84 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             colunas.setdefault(t.status, []).append(t)
         return {"colunas": colunas, "empresas_map": mapa_empresas(s), "filtros": {"empresa": empresa, "agente": agente, "ordem": ordem or ""}}
 
+    def contexto_agentes(s, empresa: str) -> dict[str, Any]:
+        """Kanban por agente: o que cada um está fazendo agora, o que está na fila e o que entregou."""
+        orq.conhecimento.garantir_atual()
+        eid = id_empresa(s, empresa)
+        recente = agora() - timedelta(hours=24)
+        q = select(Tarefa).where(or_(Tarefa.status.in_(("pendente", "executando", "aguardando_revisao", "aguardando_aprovacao")),
+                                     Tarefa.atualizado_em >= recente))
+        if eid is not None:
+            q = q.where(Tarefa.empresa_id == eid)
+        tarefas = s.scalars(q.order_by(Tarefa.prioridade, Tarefa.id)).all()
+        status_de = {t.id: t.status for t in tarefas}
+        dep_ids = {d for t in tarefas for d in (t.dependencias or []) if d not in status_de}
+        if dep_ids:
+            status_de.update(dict(s.execute(select(Tarefa.id, Tarefa.status).where(Tarefa.id.in_(dep_ids))).all()))
+        executando = [t.id for t in tarefas if t.status == "executando"]
+        ultimo: dict[int, LogExecucao] = {}
+        passos: dict[int, int] = {}
+        if executando:
+            for l in s.scalars(select(LogExecucao).where(LogExecucao.tarefa_id.in_(executando)).order_by(LogExecucao.id)):
+                ultimo[l.tarefa_id] = l
+                passos[l.tarefa_id] = passos.get(l.tarefa_id, 0) + 1
+        ordem_cols = ["SUP"] + [c for c in config.codigos_agentes() if c != "SUP"]
+        colunas = []
+        agora_ = agora()
+
+        def seg(d):
+            return int((agora_ - (d.replace(tzinfo=timezone.utc) if d.tzinfo is None else d)).total_seconds()) if d else 0
+
+        for cod in ordem_cols:
+            minhas = [t for t in tarefas if t.agente == cod]
+            ag = orq.conhecimento.agentes.get(cod)
+            agora_fazendo = []
+            for t in minhas:
+                if t.status != "executando":
+                    continue
+                l = ultimo.get(t.id)
+                if l is None:
+                    passo = "lendo a tarefa e pensando"
+                elif l.tipo == "ferramenta":
+                    passo = f"usou {l.nome}" + (" (erro)" if l.erro else "")
+                else:
+                    passo = "pensando"
+                agora_fazendo.append({"t": t, "passo": passo, "passos": passos.get(t.id, 0), "ha": seg(t.iniciado_em)})
+            fila = []
+            for t in minhas:
+                if t.status != "pendente":
+                    continue
+                esperando = [d for d in (t.dependencias or []) if status_de.get(d) not in ("aguardando_revisao", "concluida", "aguardando_aprovacao")]
+                motivo = (f"esperando {', '.join(f'T-{d}' for d in esperando)}" if esperando
+                          else "nova tentativa em breve" if t.erro else "pronta para começar")
+                fila.append({"t": t, "motivo": motivo})
+            colunas.append({
+                "codigo": cod, "nome": ag.nome if ag else cod,
+                "agora": agora_fazendo, "fila": fila,
+                "revisao": [t for t in minhas if t.status == "aguardando_revisao"],
+                "aprovacao": [t for t in minhas if t.status == "aguardando_aprovacao"],
+                "feitas": sorted([t for t in minhas if t.status in FINAIS], key=lambda t: t.id, reverse=True)[:4],
+            })
+        ativos = [c for c in colunas if c["agora"] or c["fila"] or c["revisao"] or c["aprovacao"] or c["feitas"]]
+        parados = [c for c in colunas if c not in ativos]
+        return {"colunas_agentes": ativos, "parados": parados, "empresas_map": mapa_empresas(s),
+                "filtros": {"empresa": empresa, "agente": "", "ordem": "", "visao": "agentes"},
+                "trabalhadores": sum(1 for th in orq._threads if th.is_alive())}
+
     @app.get("/tarefas", response_class=HTMLResponse)
-    def quadro(request: Request, empresa: str = "", agente: str = "", ordem: int | None = None):
+    def quadro(request: Request, empresa: str = "", agente: str = "", ordem: int | None = None, visao: str = ""):
+        visao = visao or ("status" if (agente or ordem) else "agentes")
         with sessao() as s:
-            ctx = contexto_quadro(s, empresa, agente, ordem)
-            ctx.update(empresas=empresas_ativas(s), agentes=config.codigos_agentes())
+            ctx = contexto_agentes(s, empresa) if visao == "agentes" else contexto_quadro(s, empresa, agente, ordem)
+            ctx["filtros"]["visao"] = visao
+            ctx.update(empresas=empresas_ativas(s), agentes=config.codigos_agentes(), visao=visao)
         return pagina(request, "tarefas.html", ctx)
 
     @app.get("/tarefas/quadro", response_class=HTMLResponse)
-    def quadro_fragmento(request: Request, empresa: str = "", agente: str = "", ordem: int | None = None):
+    def quadro_fragmento(request: Request, empresa: str = "", agente: str = "", ordem: int | None = None, visao: str = "status"):
         with sessao() as s:
+            if visao == "agentes":
+                return fragmento(request, "_quadro_agentes.html", contexto_agentes(s, empresa))
             ctx = contexto_quadro(s, empresa, agente, ordem)
         return fragmento(request, "_quadro.html", ctx)
 
@@ -603,6 +671,7 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
         return pagina(request, "sistema.html", {
             "rel": rel, "trabalhadores": vivos, "raiz": config.raiz, "instalacao": config.instalacao,
             "chave_anthropic": bool(os.environ.get("ANTHROPIC_API_KEY", "").strip()), "chave_salva": chave,
+            "autonomia": cx.autonomia_ligada(config),
             "pode_desligar": estado.servidor is not None})
 
     @app.post("/sistema/chave", dependencies=protegido)

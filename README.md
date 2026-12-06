@@ -120,13 +120,14 @@ navegador. `uv run agentes desligar` (ou o botão em Sistema) desliga.
 |---|---|
 | Chat | ordens ao Supervisor para uma empresa ou Todas; acompanha o andamento ao vivo |
 | Aprovações | prévia fiel (texto, destino, horário, arte); Aprovar / Editar e aprovar / Rejeitar com motivo; lote; filtro por empresa |
-| Tarefas | quadro por status; detalhe com instrução, versões da entrega e registro de execução; cancelar / tentar de novo |
+| Quadro | kanban ao vivo por agente (o que cada um faz agora, fila, em revisão, esperando aprovação) e por situação; detalhe com instrução, versões da entrega e registro de execução; cancelar / tentar de novo |
 | Entregas | biblioteca com busca, filtros e galeria de artes |
 | Empresas | edição dos perfis (com lista do que falta preencher, cópia de cada versão anterior) e empresa nova pelo modelo |
 | Custos | por empresa, agente/modelo e dia; consumo do orçamento diário |
 | Sistema | versão, verificação, chave da Anthropic (gravada só no `.env` da pasta de dados) e Desligar |
 
 Regras que a interface garante:
+- autonomia desligada (`autonomia.liberacoes_ativas: false`): tudo que sai para fora passa pela aprovação, mesmo com liberação registrada;
 - só executa o que tem `status = aprovada`; ações sem canal ligado ficam aprovadas, aguardando a Fase 4/5;
 - rejeições e edições viram memória da empresa;
 - playbook aprovado é gravado em `<pasta de dados>/setores/`; o arquivo do código nunca é reescrito;

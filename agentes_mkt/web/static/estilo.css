@@ -123,3 +123,21 @@ pre.diff span.mais { background: #e3f4e8; display: inline-block; width: 100%; } 
 .memorias { list-style: none; padding: 0; font-size: .85rem; } .memorias li { border-bottom: 1px solid var(--linha); padding: .4rem 0; }
 @media (max-width: 900px) { .editor { grid-template-columns: 1fr; } }
 .verificacao li.erro { color: var(--vermelho); } .verificacao li.aviso { color: var(--amarelo); }
+
+/* kanban por agente */
+.abas { display: flex; gap: .3rem; border-bottom: 1px solid var(--linha); margin-bottom: .6rem; }
+.abas a { padding: .45rem .9rem; text-decoration: none; color: var(--suave); border-bottom: 2px solid transparent; }
+.abas a.ativo { color: var(--primaria); border-bottom-color: var(--primaria); font-weight: 600; }
+.quadro-agentes { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: .8rem; align-items: start; }
+.coluna-agente { background: #eceae5; border-radius: var(--raio); padding: .5rem; border-top: 4px solid #cfccc5; }
+.coluna-agente.ocupado { border-top-color: var(--primaria); }
+.coluna-agente h2 { font-size: .9rem; margin: .2rem .3rem .6rem; display: flex; flex-wrap: wrap; gap: .3rem; align-items: baseline; }
+.coluna-agente h2 b { color: var(--primaria); }
+.coluna-agente h2 small { margin-left: auto; }
+.cartao-tarefa.agora { border: 1px solid var(--primaria); background: var(--primaria-clara); }
+.cartao-tarefa.fila { opacity: .85; }
+.cartao-tarefa.aprovacao-pendente { border-color: #efd9a7; background: var(--amarelo-claro); }
+.ponto-vivo { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #2f9e6b; animation: pisca 1.2s infinite; }
+.feitas { display: flex; flex-direction: column; gap: .15rem; font-size: .8rem; padding: .3rem; }
+.feitas a { color: var(--suave); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.feitas a:hover { color: var(--primaria); }

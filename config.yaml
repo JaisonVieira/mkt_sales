@@ -109,6 +109,13 @@ limites:
   orcamento_diario_tokens_por_empresa: 2000000
   memoria_max_tokens: 1500
 
+# ---------------------------------------------------------------------------
+# Autonomia: DESLIGADA. Tudo que sai para fora (enviar, publicar, responder, gastar, apagar)
+# passa pela Caixa de Aprovação, mesmo que exista uma liberação registrada.
+# Só ligue quando houver confiança nos agentes (Fase 6 traz as liberações por categoria).
+autonomia:
+  liberacoes_ativas: false
+
 # Rotinas: todas desligadas por padrão; ligar por empresa (Fase 6).
 rotinas:
   revisao_carteira:      {ligada: false, cron: "0 8 * * *",        empresas: []}

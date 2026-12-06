@@ -34,6 +34,11 @@ class ErroAprovacao(Exception):
     pass
 
 
+def autonomia_ligada(config: Config) -> bool:
+    """Liberações de autonomia só valem se ligadas em config (autonomia.liberacoes_ativas). Padrão: desligadas."""
+    return bool((config.dados.get("autonomia") or {}).get("liberacoes_ativas", False))
+
+
 # --------------------------------------------------------------------------- campos editáveis
 @dataclass
 class Campo:

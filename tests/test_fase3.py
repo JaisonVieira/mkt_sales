@@ -338,3 +338,41 @@ def test_desligar_pela_tela(sistema):
     assert "Desligando" in cliente.post("/sistema/desligar", headers=cab).text
     time.sleep(0.8)
     assert app.state.estado.servidor.should_exit is True
+
+
+# --------------------------------------------------------------------------- kanban por agente e autonomia
+def test_kanban_por_agente_mostra_o_que_cada_um_faz(sistema):
+    orq, cliente, cab, _ = sistema
+    r = cliente.post("/chat", data={"texto": "Post de amanhã", "empresa": "padaria-alfa"}, headers=cab)
+    raiz = int(re.search(r'id="ordem-(\d+)"', r.text).group(1))
+    assert orq.passo("SUP")  # SUP planeja; RED fica na fila
+    html = cliente.get("/tarefas").text
+    assert "O que cada agente está fazendo" in html and "NA FILA" in html and "Post do dia" in html
+    assert "ESPERANDO A EQUIPE" in html
+    with orq.sessoes.begin() as s:  # simula o RED no meio da tarefa
+        t = s.scalars(select(Tarefa).where(Tarefa.agente == "RED")).one()
+        t.status = "executando"
+    html = cliente.get("/tarefas/quadro?visao=agentes").text
+    assert "AGORA" in html and "lendo a tarefa" in html
+    with orq.sessoes.begin() as s:
+        s.scalars(select(Tarefa).where(Tarefa.agente == "RED")).one().status = "pendente"
+    rodar(orq, [raiz])
+    html = cliente.get("/tarefas").text
+    assert "ESPERANDO SUA APROVAÇÃO" in html
+    assert "Tarefas por situação" in cliente.get(f"/tarefas?ordem={raiz}").text
+
+
+def test_sem_aprovacao_nada_sai_mesmo_com_liberacao_registrada(sistema, config):
+    from agentes_mkt.modelos import Liberacao
+
+    orq, cliente, cab, app = sistema
+    assert cx.autonomia_ligada(config) is False
+    _, aid = ordem_com_aprovacao(orq, cliente, cab)
+    with orq.sessoes.begin() as s:
+        a = s.get(Aprovacao, aid)
+        s.add(Liberacao(empresa_id=a.empresa_id, categoria=a.categoria, texto_ordem="pode publicar sozinho"))
+    with pytest.raises(cx.ErroAprovacao):
+        cx.executar_acao_aprovada(app.state.estado.amb, aid)
+    with orq.sessoes() as s:
+        assert s.get(Aprovacao, aid).status == "pendente" and s.get(Aprovacao, aid).executado_em is None
+    assert "desligada" in cliente.get("/sistema").text

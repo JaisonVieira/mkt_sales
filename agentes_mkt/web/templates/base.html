@@ -14,7 +14,7 @@
     <a href="/chat" class="{{ 'ativo' if aba == 'chat' }}">Chat</a>
     <a href="/aprovacoes" class="{{ 'ativo' if aba == 'aprovacoes' }}">Aprovações
       <span id="contador" hx-get="/contador-aprovacoes" hx-trigger="every 15s, aprovacoes-mudaram from:body" hx-swap="innerHTML">{% include "_contador.html" %}</span></a>
-    <a href="/tarefas" class="{{ 'ativo' if aba in ('tarefas', 'tarefa') }}">Tarefas</a>
+    <a href="/tarefas" class="{{ 'ativo' if aba in ('tarefas', 'tarefa') }}">Quadro</a>
     <a href="/entregas" class="{{ 'ativo' if aba in ('entregas', 'entrega') }}">Entregas</a>
     <a href="/empresas" class="{{ 'ativo' if aba in ('empresas', 'perfil') }}">Empresas</a>
     <a href="/custos" class="{{ 'ativo' if aba == 'custos' }}">Custos</a>

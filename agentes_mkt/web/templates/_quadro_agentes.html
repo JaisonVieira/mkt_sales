@@ -1,0 +1,41 @@
+{% if not trabalhadores %}<div class="aviso">⚪ Os agentes estão parados (trabalhadores desligados): a fila não anda. Abra o sistema pelo atalho ou com <code>uv run agentes abrir</code>.</div>{% endif %}
+{% if not colunas_agentes %}<p class="vazio">Nenhum agente trabalhando nem com tarefas nas últimas 24 h. Dê uma ordem no Chat.</p>{% endif %}
+<div class="quadro-agentes">
+{% for c in colunas_agentes %}
+  <section class="coluna-agente {{ 'ocupado' if c.agora }}">
+    <h2><b>{{ c.codigo }}</b> {{ c.nome }}
+      <small>{% if c.agora %}🔄 trabalhando{% elif c.fila %}⏳ {{ c.fila|length }} na fila{% else %}livre{% endif %}</small></h2>
+    {% for x in c.agora %}
+    <a class="cartao-tarefa agora" href="/tarefas/{{ x.t.id }}">
+      <div class="linha1"><span class="ponto-vivo"></span> AGORA · T-{{ x.t.id }}</div>
+      <div><b>{{ x.t.titulo }}</b></div>
+      <div class="meta">{{ empresas_map[x.t.empresa_id].nome|curto if x.t.empresa_id in empresas_map else "—" }} · há {{ (x.ha // 60) ~ ' min' if x.ha >= 60 else x.ha ~ ' s' }} · {{ x.passos }} passo(s)</div>
+      <div class="meta">último passo: {{ x.passo }}</div>
+    </a>
+    {% endfor %}
+    {% for x in c.fila %}
+    <a class="cartao-tarefa fila" href="/tarefas/{{ x.t.id }}">
+      <div class="linha1">⏳ NA FILA · T-{{ x.t.id }}</div>
+      <div>{{ x.t.titulo }}</div>
+      <div class="meta">{{ empresas_map[x.t.empresa_id].nome|curto if x.t.empresa_id in empresas_map else "—" }} · {{ x.motivo }}</div>
+    </a>
+    {% endfor %}
+    {% for t in c.revisao %}
+    <a class="cartao-tarefa revisao" href="/tarefas/{{ t.id }}">
+      <div class="linha1">👀 {{ 'ESPERANDO A EQUIPE' if t.agente == 'SUP' else 'ENTREGUE, EM REVISÃO' }} · T-{{ t.id }}</div>
+      <div>{{ t.titulo }}</div>
+    </a>
+    {% endfor %}
+    {% for t in c.aprovacao %}
+    <a class="cartao-tarefa aprovacao-pendente" href="/aprovacoes">
+      <div class="linha1">🟡 ESPERANDO SUA APROVAÇÃO · T-{{ t.id }}</div>
+      <div>{{ t.titulo }}</div>
+    </a>
+    {% endfor %}
+    {% if c.feitas %}<div class="feitas">
+      {% for t in c.feitas %}<a href="/tarefas/{{ t.id }}">{{ STATUS[t.status][0] }} T-{{ t.id }} {{ t.titulo[:60] }}</a>{% endfor %}
+    </div>{% endif %}
+  </section>
+{% endfor %}
+</div>
+{% if parados %}<p class="meta">Sem atividade: {% for c in parados %}<span title="{{ c.nome }}">{{ c.codigo }}</span>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}

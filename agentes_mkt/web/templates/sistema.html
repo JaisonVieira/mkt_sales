@@ -6,6 +6,7 @@
   <tr><th>Versão</th><td>{{ versao }}</td></tr>
   <tr><th>Trabalhadores</th><td>{{ '🟢 ' ~ trabalhadores ~ ' rodando' if trabalhadores else '⚪ parados (a fila não anda)' }}</td></tr>
   <tr><th>Chave da Anthropic</th><td>{{ '🟢 configurada' if chave_anthropic else '🔴 não configurada: os agentes não conseguem trabalhar' }}</td></tr>
+  <tr><th>Autonomia dos agentes</th><td>{{ '🟠 liberações ligadas (config.local.yaml)' if autonomia else '🔒 desligada: tudo que sai para fora passa pela sua aprovação' }}</td></tr>
   <tr><th>Pasta do programa</th><td><code>{{ raiz }}</code></td></tr>
   <tr><th>Pasta de dados</th><td><code>{{ instalacao }}</code> (perfis, banco, chaves; nada disso vai para o GitHub)</td></tr>
 </table>
