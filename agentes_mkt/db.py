@@ -25,9 +25,34 @@ def criar_engine(url: str) -> Engine:
     return engine
 
 
+def _migrar_colunas_novas(engine: Engine) -> list[str]:
+    """Acrescenta colunas novas (sempre opcionais ou com padrão) a tabelas já existentes.
+
+    Mudanças de tipo ou remoção de coluna não são feitas aqui: ficam para uma migração explícita.
+    """
+    adicionadas = []
+    with engine.begin() as conn:
+        for tabela in Base.metadata.sorted_tables:
+            existentes = {linha[1] for linha in conn.exec_driver_sql(f"PRAGMA table_info('{tabela.name}')")}
+            if not existentes:
+                continue
+            for coluna in tabela.columns:
+                if coluna.name in existentes:
+                    continue
+                tipo = coluna.type.compile(dialect=engine.dialect)
+                padrao = ""
+                if coluna.default is not None and getattr(coluna.default, "is_scalar", False):
+                    valor = coluna.default.arg
+                    padrao = f" DEFAULT {int(valor) if isinstance(valor, bool) else repr(valor)}"
+                conn.exec_driver_sql(f'ALTER TABLE "{tabela.name}" ADD COLUMN "{coluna.name}" {tipo}{padrao}')
+                adicionadas.append(f"{tabela.name}.{coluna.name}")
+    return adicionadas
+
+
 def iniciar_banco(config: Config) -> sessionmaker[Session]:
     engine = criar_engine(config.url_banco)
     Base.metadata.create_all(engine)
+    _migrar_colunas_novas(engine)
     return sessionmaker(engine, expire_on_commit=False)
 
 

@@ -14,9 +14,9 @@ __all__ = [
 class Fabrica:
     """Mantém uma instância por provedor e calcula o custo de cada resposta."""
 
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, provedores: dict[str, ProvedorLLM] | None = None):
         self.config = config
-        self._cache: dict[str, ProvedorLLM] = {}
+        self._cache: dict[str, ProvedorLLM] = dict(provedores or {})
 
     def provedor(self, nome: str) -> ProvedorLLM:
         if nome not in self._cache:

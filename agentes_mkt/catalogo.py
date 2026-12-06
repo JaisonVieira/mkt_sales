@@ -8,7 +8,7 @@ Nenhuma ferramenta daqui envia, publica, gasta ou apaga: essas ações só exist
 FERRAMENTAS: dict[str, int] = {
     # internas
     "ler_perfil": 2, "ler_playbook": 2, "ler_memoria": 2, "gravar_memoria": 2,
-    "criar_tarefa": 2, "propor_atualizacao_playbook": 2,
+    "criar_tarefa": 2, "devolver_tarefa": 2, "propor_atualizacao_playbook": 2,
     # web
     "buscar_web": 2, "ler_pagina": 2,
     # CRM (Pipedrive)

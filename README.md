@@ -53,6 +53,38 @@ Uma chamada curta ao modelo do agente, com tokens e custo.
 uv run --group dev pytest
 ```
 
+## Comandos (Fase 2): ordens ao Supervisor
+
+```bash
+uv run agentes ordem "5 ideias de post para o Instagram" -e contabilidade -d
+```
+O Supervisor planeja, os agentes trabalham em paralelo, ele revisa (devolve até 2x por tarefa), o GUA revisa
+tudo que vai a público e o que precisa de você cai na Caixa de Aprovação. `-e todas` cria uma ordem por empresa
+(cada uma isolada); sem `-e` o Supervisor pergunta a empresa. `-d` mostra a entrega de cada tarefa.
+
+```bash
+uv run agentes tarefas
+```
+
+```bash
+uv run agentes entrega 12
+```
+
+```bash
+uv run agentes aprovacoes
+```
+
+```bash
+uv run agentes trabalhar
+```
+Deixa a fila rodando (o que ficou pela metade volta para a fila sozinho).
+
+Busca web: preencha `TAVILY_API_KEY` ou `BRAVE_API_KEY` no `.env`. Sem isso, os agentes trabalham só com o
+perfil, o playbook e a memória.
+
+Limites (em `config.yaml > limites`): 25 chamadas de ferramenta por tarefa, 10 min por tarefa, 3 tentativas
+(erros definitivos, como credencial inválida, falham na hora), orçamento diário de tokens por empresa.
+
 ## Modelos
 
 Em `config.yaml > agentes`: Opus 5.5 para SUP, ESP, EST e GUA; Haiku 5.5 para o CRM; Sonnet 5.5 para os demais.

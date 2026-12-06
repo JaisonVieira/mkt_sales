@@ -101,7 +101,11 @@ limites:
   max_chamadas_ferramenta_por_tarefa: 25
   timeout_tarefa_s: 600
   max_tentativas: 3
+  espera_nova_tentativa_s: 15     # multiplicada pelo nº da tentativa
   max_devolucoes_revisao: 2
+  max_rodadas_revisao: 4          # quantas vezes o SUP revisa a mesma ordem
+  max_tarefas_por_ordem: 30
+  trabalhadores_por_agente: 1
   orcamento_diario_tokens_por_empresa: 2000000
   memoria_max_tokens: 1500
 

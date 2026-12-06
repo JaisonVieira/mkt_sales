@@ -15,7 +15,7 @@ from agentes_mkt.verificacao import ERRO, verificar
 
 # ---- leitura dos .md ---------------------------------------------------------
 def test_le_agentes_pelo_cabecalho_e_ignora_modelos(conhecimento):
-    assert set(conhecimento.agentes) == {"SUP", "RED"}
+    assert set(conhecimento.agentes) == {"SUP", "RED", "GUA"}
     assert conhecimento.agentes["RED"].nome == "Redator"
     assert "XXX" not in conhecimento.agentes  # _rascunho.md é ignorado
 
@@ -58,13 +58,13 @@ def test_check_acusa_playbook_inexistente(config, raiz):
 
 def test_check_acusa_agente_sem_prompt_e_ferramenta_proibida(config, raiz):
     texto = (raiz / "config.yaml").read_text(encoding="utf-8")
-    texto = texto.replace('RED: {provedor', 'GUA: {ferramentas: [executar_acao_aprovada]}\n  RED: {provedor')
+    texto = texto.replace('RED: {provedor', 'XYZ: {ferramentas: [executar_acao_aprovada]}\n  RED: {provedor')
     (raiz / "config.yaml").write_text(texto, encoding="utf-8")
     from agentes_mkt.config import carregar_config
 
     rel = verificar(carregar_config(raiz))
     msgs = [m for n, _, m in rel.itens if n == ERRO]
-    assert any("GUA está em config.yaml mas não tem prompt" in m for m in msgs)
+    assert any("XYZ está em config.yaml mas não tem prompt" in m for m in msgs)
     assert any("executar_acao_aprovada" in m for m in msgs)
 
 

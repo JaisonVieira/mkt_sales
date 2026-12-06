@@ -65,20 +65,22 @@ class ProvedorAnthropic(ProvedorLLM):
             else:
                 msg = self.cliente.messages.create(**params)
         except anthropic.AuthenticationError as e:
-            raise ErroLLM("Anthropic: credencial inválida ou ausente. Rode `ant auth login` ou preencha ANTHROPIC_API_KEY no .env") from e
+            raise ErroLLM("Anthropic: credencial inválida ou ausente. Rode `ant auth login` ou preencha ANTHROPIC_API_KEY no .env", retentavel=False) from e
         except anthropic.NotFoundError as e:
-            raise ErroLLM(f"Anthropic: modelo '{modelo}' não encontrado. Confira config.yaml") from e
+            raise ErroLLM(f"Anthropic: modelo '{modelo}' não encontrado. Confira config.yaml", retentavel=False) from e
         except anthropic.BadRequestError as e:
-            raise ErroLLM(f"Anthropic: requisição inválida: {e.message}") from e
+            raise ErroLLM(f"Anthropic: requisição inválida: {e.message}", retentavel=False) from e
         except anthropic.RateLimitError as e:
             raise ErroLLM("Anthropic: limite de uso atingido mesmo após novas tentativas. Tente mais tarde") from e
+        except anthropic.PermissionDeniedError as e:
+            raise ErroLLM(f"Anthropic: sem permissão: {e.message}", retentavel=False) from e
         except anthropic.APIStatusError as e:
             raise ErroLLM(f"Anthropic: erro {e.status_code}: {e.message}") from e
         except anthropic.APIConnectionError as e:
             raise ErroLLM("Anthropic: sem conexão com a API") from e
         except TypeError as e:
             # Sem credencial nenhuma o SDK falha ao montar o cabeçalho de autenticação.
-            raise ErroLLM(f"Anthropic: credencial não encontrada ({e}). Rode `ant auth login` ou preencha ANTHROPIC_API_KEY") from e
+            raise ErroLLM(f"Anthropic: credencial não encontrada ({e}). Rode `ant auth login` ou preencha ANTHROPIC_API_KEY", retentavel=False) from e
         duracao = int((time.monotonic() - inicio) * 1000)
 
         bruto = [b.model_dump(exclude_none=True) for b in msg.content]

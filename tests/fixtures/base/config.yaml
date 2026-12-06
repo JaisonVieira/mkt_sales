@@ -8,4 +8,14 @@ grupos_ferramentas:
 agentes:
   SUP: {ferramentas: ["@base", criar_tarefa]}
   RED: {provedor: ollama, modelo: "qwen2.5:14b", ferramentas: ["@base"]}
-limites: {memoria_max_tokens: 1500}
+  GUA: {ferramentas: ["@base", propor_atualizacao_playbook]}
+limites:
+  memoria_max_tokens: 1500
+  max_chamadas_ferramenta_por_tarefa: 4
+  timeout_tarefa_s: 60
+  max_tentativas: 3
+  espera_nova_tentativa_s: 0
+  max_devolucoes_revisao: 2
+  max_rodadas_revisao: 4
+  max_tarefas_por_ordem: 10
+  orcamento_diario_tokens_por_empresa: 1000000

@@ -92,7 +92,7 @@ class ProvedorOllama(ProvedorLLM):
         except httpx.HTTPError as e:
             raise ErroLLM(f"Ollama: não consegui falar com {self.url} ({e}). O Ollama está rodando?") from e
         if r.status_code == 404:
-            raise ErroLLM(f"Ollama: modelo '{modelo}' não instalado. Rode: ollama pull {modelo}")
+            raise ErroLLM(f"Ollama: modelo '{modelo}' não instalado. Rode: ollama pull {modelo}", retentavel=False)
         if r.status_code >= 400:
             raise ErroLLM(f"Ollama: erro {r.status_code}: {r.text[:300]}")
         dados = r.json()

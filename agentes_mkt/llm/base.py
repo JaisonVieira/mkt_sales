@@ -49,7 +49,14 @@ class Resposta:
 
 
 class ErroLLM(RuntimeError):
-    """Erro legível de provedor (sem chave, modelo inexistente, servidor fora do ar...)."""
+    """Erro legível de provedor (sem chave, modelo inexistente, servidor fora do ar...).
+
+    retentavel=False: tentar de novo não adianta (credencial, modelo inexistente, pedido inválido).
+    """
+
+    def __init__(self, mensagem: str, retentavel: bool = True):
+        super().__init__(mensagem)
+        self.retentavel = retentavel
 
 
 class ProvedorLLM(ABC):

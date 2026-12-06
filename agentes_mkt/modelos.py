@@ -46,13 +46,18 @@ class Tarefa(Base):
     dependencias: Mapped[list] = mapped_column(JSON, default=list)  # ids de tarefas
     tentativas: Mapped[int] = mapped_column(Integer, default=0)
     devolucoes: Mapped[int] = mapped_column(Integer, default=0)
+    rodadas_revisao: Mapped[int] = mapped_column(Integer, default=0)  # só na tarefa-raiz do SUP
+    disponivel_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # espera entre tentativas
+    erro: Mapped[str | None] = mapped_column(Text)  # último erro legível
+    custo_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    tokens: Mapped[int] = mapped_column(Integer, default=0)
     criado_por: Mapped[str] = mapped_column(String(40), default="usuario")  # usuario | SUP | rotina:<nome>
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora)
     iniciado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     concluido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora, onupdate=agora)
 
-    entregas: Mapped[list["Entrega"]] = relationship(back_populates="tarefa")
+    entregas: Mapped[list["Entrega"]] = relationship(back_populates="tarefa", lazy="selectin", order_by="Entrega.id")
 
 
 class Entrega(Base):

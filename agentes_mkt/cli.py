@@ -4,6 +4,11 @@
   uv run agentes prompt AGENTE [EMPRESA]      mostra o prompt montado (sem chamar o LLM)
   uv run agentes llm-teste AGENTE [EMPRESA]   faz 1 chamada curta ao LLM do agente e mostra tokens e custo
   uv run agentes empresas                     lista empresas, setor e pendências
+  uv run agentes ordem "texto" -e EMPRESA     dá uma ordem ao Supervisor e acompanha até o fim
+  uv run agentes trabalhar                    deixa os trabalhadores rodando (processa a fila)
+  uv run agentes tarefas [--ordem N]          quadro de tarefas
+  uv run agentes entrega N                    mostra a última entrega da tarefa N
+  uv run agentes aprovacoes                   itens pendentes na Caixa de Aprovação
 """
 
 from __future__ import annotations
@@ -81,6 +86,136 @@ def _cmd_llm_teste(args) -> int:
     return 0
 
 
+ICONES = {"pendente": "⏳", "executando": "⚙️ ", "aguardando_revisao": "🔍", "aguardando_aprovacao": "🟡",
+          "concluida": "✅", "falhou": "❌", "cancelada": "⛔"}
+
+
+def _orquestrador():
+    from .orquestrador import Orquestrador
+
+    return Orquestrador(carregar_config())
+
+
+def _cmd_ordem(args) -> int:
+    from sqlalchemy import func, or_, select
+
+    from .modelos import Aprovacao, LogExecucao, Tarefa
+
+    orq = _orquestrador()
+    raizes = orq.nova_ordem(args.texto, args.empresa)
+    print(f"Ordem registrada: {', '.join(f'T-{r}' for r in raizes)}. Acompanhando (Ctrl+C para sair; a fila continua com `agentes trabalhar`).\n")
+
+    def ao_mudar(t):
+        print(f"  {ICONES.get(t.status, '•')} T-{t.id:<4} {t.agente:3} {t.status:21} {t.titulo[:70]}"
+              + (f"  — {t.erro[:120]}" if t.erro and t.status in ('falhou', 'cancelada', 'pendente') else ""))
+
+    orq.iniciar()
+    try:
+        terminou = orq.aguardar(raizes, timeout_s=args.timeout, ao_mudar=ao_mudar)
+    except KeyboardInterrupt:
+        print("\nInterrompido. As tarefas em andamento voltam para a fila na próxima execução.")
+        return 130
+    finally:
+        orq.parar()
+    with orq.sessoes() as s:
+        for rid in raizes:
+            raiz = s.get(Tarefa, rid)
+            print("\n" + "=" * 80)
+            print(f"Supervisor — ordem T-{rid} ({raiz.status})\n")
+            print(raiz.entregas[-1].conteudo if raiz.entregas else (raiz.erro or "(sem resposta)"))
+            if args.detalhes:
+                for f in s.scalars(select(Tarefa).where(Tarefa.tarefa_pai_id == rid).order_by(Tarefa.id)):
+                    print(f"\n--- T-{f.id} {f.agente} · {f.titulo} ({f.status}) ---")
+                    print(f.entregas[-1].conteudo if f.entregas else (f.erro or "(sem entrega)"))
+        ids = s.scalars(select(Tarefa.id).where(or_(Tarefa.id.in_(raizes), Tarefa.tarefa_pai_id.in_(raizes)))).all()
+        custo = s.scalar(select(func.coalesce(func.sum(LogExecucao.custo_usd), 0)).where(LogExecucao.tarefa_id.in_(ids)))
+        pend = s.scalar(select(func.count(Aprovacao.id)).where(Aprovacao.status == "pendente"))
+    print(f"\n[custo desta ordem: US$ {custo:.4f} | itens na Caixa de Aprovação: {pend}]")
+    if not terminou:
+        print("⚠️  Tempo de acompanhamento esgotado; a ordem continua na fila (`agentes trabalhar`).")
+    return 0 if terminou else 2
+
+
+def _cmd_trabalhar(args) -> int:
+    import logging
+    import time
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    orq = _orquestrador()
+    orq.iniciar()
+    print("Trabalhadores rodando. Ctrl+C para parar.")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        orq.parar()
+    return 0
+
+
+def _cmd_tarefas(args) -> int:
+    from sqlalchemy import or_, select
+
+    from .db import iniciar_banco
+    from .modelos import Empresa, Tarefa
+
+    sessoes = iniciar_banco(carregar_config())
+    with sessoes() as s:
+        q = select(Tarefa).order_by(Tarefa.id.desc()).limit(args.limite)
+        if args.ordem:
+            q = select(Tarefa).where(or_(Tarefa.id == args.ordem, Tarefa.tarefa_pai_id == args.ordem)).order_by(Tarefa.id)
+        empresas = {e.id: e.slug for e in s.scalars(select(Empresa))}
+        for t in s.scalars(q):
+            ordem = f"ordem {t.tarefa_pai_id}" if t.tarefa_pai_id else "ORDEM"
+            print(f"{ICONES.get(t.status, '•')} T-{t.id:<4} {t.agente:3} {t.status:21} {empresas.get(t.empresa_id, '-'):24} "
+                  f"{ordem:10} US$ {t.custo_usd or 0:7.4f}  {t.titulo[:60]}")
+    return 0
+
+
+def _cmd_entrega(args) -> int:
+    from .db import iniciar_banco
+    from .modelos import Tarefa
+
+    sessoes = iniciar_banco(carregar_config())
+    with sessoes() as s:
+        t = s.get(Tarefa, args.tarefa)
+        if t is None:
+            print(f"❌ Tarefa {args.tarefa} não existe")
+            return 1
+        print(f"T-{t.id} {t.agente} · {t.titulo} ({t.status})\n")
+        if not t.entregas:
+            print(t.erro or "(sem entrega ainda)")
+            return 0
+        e = t.entregas[-1]
+        print(e.conteudo)
+        d = e.dados_json or {}
+        for campo in ("pendencias", "suposicoes", "fontes", "acoes_externas_propostas"):
+            if d.get(campo):
+                print(f"\n{campo}:")
+                for item in d[campo]:
+                    print(f"  - {item}")
+    return 0
+
+
+def _cmd_aprovacoes(args) -> int:
+    from sqlalchemy import select
+
+    from .db import iniciar_banco
+    from .modelos import Aprovacao, Empresa
+
+    sessoes = iniciar_banco(carregar_config())
+    with sessoes() as s:
+        empresas = {e.id: e.slug for e in s.scalars(select(Empresa))}
+        itens = s.scalars(select(Aprovacao).where(Aprovacao.status == "pendente").order_by(Aprovacao.id)).all()
+        if not itens:
+            print("Caixa de Aprovação vazia.")
+        for a in itens:
+            p = a.payload_json or {}
+            print(f"🟡 #{a.id} {empresas.get(a.empresa_id)} · {a.acao_externa} → {p.get('destino') or p.get('arquivo') or '-'}"
+                  f"  (tarefa {p.get('tarefa_id')}, {p.get('agente')})\n    motivo: {str(p.get('motivo'))[:200]}")
+    print("\n(Aprovar/rejeitar chega na interface web, Fase 3.)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="agentes", description="Sistema local de agentes de marketing e pré-vendas")
     sub = ap.add_subparsers(dest="comando", required=True)
@@ -102,6 +237,28 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("agente")
     p.add_argument("empresa", nargs="?")
     p.set_defaults(func=_cmd_llm_teste)
+
+    p = sub.add_parser("ordem", help="dá uma ordem ao Supervisor e acompanha até o fim")
+    p.add_argument("texto")
+    p.add_argument("-e", "--empresa", help="slug da empresa, ou 'todas'")
+    p.add_argument("--timeout", type=float, default=1800, help="segundos de acompanhamento (padrão 1800)")
+    p.add_argument("-d", "--detalhes", action="store_true", help="mostra também a entrega de cada tarefa")
+    p.set_defaults(func=_cmd_ordem)
+
+    p = sub.add_parser("trabalhar", help="deixa os trabalhadores processando a fila")
+    p.set_defaults(func=_cmd_trabalhar)
+
+    p = sub.add_parser("tarefas", help="quadro de tarefas")
+    p.add_argument("--ordem", type=int)
+    p.add_argument("--limite", type=int, default=30)
+    p.set_defaults(func=_cmd_tarefas)
+
+    p = sub.add_parser("entrega", help="mostra a última entrega de uma tarefa")
+    p.add_argument("tarefa", type=int)
+    p.set_defaults(func=_cmd_entrega)
+
+    p = sub.add_parser("aprovacoes", help="itens pendentes na Caixa de Aprovação")
+    p.set_defaults(func=_cmd_aprovacoes)
 
     args = ap.parse_args(argv)
     try:
