@@ -318,6 +318,7 @@ def test_pacote_sem_historico_sem_env_e_so_com_os_perfis_escolhidos(raiz, tmp_pa
     assert not any(n.startswith("codigo/empresas/") and not n.endswith("_MODELO_PERFIL_EMPRESA.md") for n in nomes)
     assert not any(".git/" in n or n.endswith(".env") for n in nomes)
     assert "codigo/config.yaml" in nomes
+    assert not any(n.startswith(("codigo/docs/", "codigo/tests/")) for n in nomes)
     with pytest.raises(KeyError):
         gerar_pacote(config, ["nao-existe"], tmp_path / "q.zip")
 

@@ -31,6 +31,10 @@ Versão: {versao}
 """
 
 
+# Não servem para quem só usa o sistema (e docs/ cita as outras empresas atendidas).
+FORA_DO_PACOTE = ("docs/", "tests/")
+
+
 @dataclass
 class ResultadoPacote:
     arquivo: Path
@@ -75,6 +79,8 @@ def gerar_pacote(config: Config, empresas: list[str], saida: Path | None = None)
             nome = info.filename
             if nome.startswith("empresas/") and not Path(nome).name.startswith("_"):
                 continue  # perfis nunca vão pelo código, só pela pasta perfis/
+            if nome.startswith(FORA_DO_PACOTE):
+                continue
             dados = g.read(info)
             z.writestr("codigo/" + nome, dados)
             if nome == "instalador/windows/Instalar ou Atualizar.bat":
