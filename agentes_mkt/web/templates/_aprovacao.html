@@ -9,6 +9,7 @@
     {% if a.status != 'pendente' %}<span class="status-decisao">{{ {'aprovada': '✅ aprovada', 'rejeitada': '❌ rejeitada'}.get(a.status, a.status) }}{% if a.payload_original %} (editada){% endif %} {{ a.decidido_em|data }}</span>{% endif %}
   </header>
   {% if aviso %}<div class="aviso">{{ aviso }}</div>{% endif %}
+  {% if a.acao_externa in ('crm_excluir', 'crm_mesclar') %}<div class="aviso erro">⚠️ Irreversível: depois de aprovado não dá para desfazer no CRM.</div>{% endif %}
   {% if p.motivo %}<p class="contexto">💡 {{ p.motivo }}</p>{% endif %}
 
   {% if editar and a.status == 'pendente' %}
@@ -34,7 +35,7 @@
 {% endfor %}</pre></details>{% endif %}
       <details {{ 'open' if not i.diff }}><summary>Texto completo</summary><pre class="fiel">{{ p.conteudo }}</pre></details>
     {% elif i.corpo is mapping %}
-      {% for k, v in i.corpo.items() if k not in CAMPOS_HORARIO %}{% if v is string %}<div class="campo"><span>{{ k }}</span></div><pre class="fiel">{{ v }}</pre>{% elif k not in CAMPOS_IMAGEM %}<div class="campo"><span>{{ k }}</span></div><pre class="fiel">{{ v|json }}</pre>{% endif %}{% endfor %}
+      {% for k, v in i.corpo.items() if k not in CAMPOS_HORARIO %}{% if k == 'assunto' %}<div class="campo"><span>Assunto</span> <b>{{ v or '(vazio: edite antes de aprovar)' }}</b></div>{% elif k in ('tipo', 'id', 'negocio_id', 'manter_id', 'em_resposta_a') %}{% elif v is string %}<div class="campo"><span>{{ ROTULOS.get(k, k) }}</span></div><pre class="fiel">{{ v }}</pre>{% elif k not in CAMPOS_IMAGEM %}<div class="campo"><span>{{ k }}</span></div><pre class="fiel">{{ v|json }}</pre>{% endif %}{% endfor %}
     {% elif i.corpo %}
       <pre class="fiel">{{ i.corpo if i.corpo is string else i.corpo|json }}</pre>
     {% else %}<p class="aviso">O agente não informou o conteúdo exato desta ação. Rejeite e peça para refazer, ou edite.</p>

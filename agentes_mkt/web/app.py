@@ -39,7 +39,7 @@ from .. import perfis
 from ..ciclo import FINAIS
 from ..config import Config
 from ..db import sincronizar_empresas
-from ..modelos import Aprovacao, Empresa, Entrega, LogExecucao, Memoria, Tarefa, agora
+from ..modelos import Aprovacao, Empresa, Entrega, LogExecucao, Memoria, NegocioCache, Tarefa, agora
 from ..orquestrador import Orquestrador
 
 AQUI = Path(__file__).parent
@@ -140,7 +140,7 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
     tpl.env.filters["data"] = data_local
     tpl.env.filters["curto"] = lambda nome: re.split(r"\s+[–—-]\s+", str(nome or ""))[0][:40]
     tpl.env.filters["json"] = lambda v: json.dumps(v, ensure_ascii=False, indent=2)
-    tpl.env.globals.update(STATUS=STATUS_ROTULO, token=estado.token, CAMPOS_HORARIO=CAMPOS_HORARIO, CAMPOS_IMAGEM=CAMPOS_IMAGEM)
+    tpl.env.globals.update(STATUS=STATUS_ROTULO, token=estado.token, ROTULOS=cx._ROTULOS, CAMPOS_HORARIO=CAMPOS_HORARIO, CAMPOS_IMAGEM=CAMPOS_IMAGEM)
 
     def url_arquivo(caminho: Any) -> str:
         """Caminho de anexo (relativo à pasta de dados ou absoluto dentro dela) → URL servida."""
@@ -586,7 +586,8 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
         return pagina(request, "perfil.html", {
             "nova": False, "slug": slug, "emp": emp, "texto": emp.texto, "pendencias": perfis.pendencias(emp.texto),
             "avisos": perfis.avisos_do_texto(emp.texto, orq.conhecimento), "setores": sorted(orq.conhecimento.setores),
-            "copias": perfis.copias_anteriores(config, slug), "salvo": salvo, "memorias": _memorias_empresa(slug)})
+            "copias": perfis.copias_anteriores(config, slug), "salvo": salvo, "memorias": _memorias_empresa(slug),
+            "conexoes": estado_conexoes(slug), "conexoes_salvas": request.query_params.get("conexoes")})
 
     def _memorias_empresa(slug: str) -> list[Memoria]:
         with sessao() as s:
@@ -630,6 +631,129 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
                 raise HTTPException(404)
             s.delete(m)
         return Response("")
+
+    # ---- carteira -------------------------------------------------------------
+    ORDEM_CLASSE = {"🔴": 0, "🟠": 1, "🟡": 2, "🟢": 3, None: 4}
+
+    @app.get("/carteira", response_class=HTMLResponse)
+    def carteira(request: Request, empresa: str = "", classe: str = "", fechados: int = 0):
+        from ..crm import crm_configurado
+
+        with sessao() as s:
+            emps = empresas_ativas(s)
+            if not empresa and len(emps) == 1:
+                empresa = emps[0].slug
+            negocios, contagem = [], {}
+            eid = id_empresa(s, empresa)
+            if eid:
+                q = select(NegocioCache).where(NegocioCache.empresa_id == eid)
+                if not fechados:
+                    q = q.where(NegocioCache.status_crm == "open")
+                todos = s.scalars(q).all()
+                for n in todos:
+                    contagem[n.classificacao or "—"] = contagem.get(n.classificacao or "—", 0) + 1
+                negocios = [n for n in todos if not classe or (n.classificacao or "—") == classe]
+                negocios.sort(key=lambda n: (ORDEM_CLASSE.get(n.classificacao, 4), -(n.dias_parado or 0)))
+        return pagina(request, "carteira.html", {
+            "empresas": emps, "filtros": {"empresa": empresa, "classe": classe, "fechados": fechados},
+            "negocios": negocios, "contagem": contagem, "conectado": bool(empresa) and crm_configurado(empresa),
+            "total_valor": sum(n.valor or 0 for n in negocios)})
+
+    @app.post("/carteira/sincronizar", dependencies=protegido)
+    async def carteira_sincronizar(request: Request):
+        from ..carteira import sincronizar
+        from ..crm import ErroCRM
+
+        form = await request.form()
+        empresa = str(form.get("empresa") or "")
+        try:
+            res = sincronizar(orq.sessoes, empresa)
+        except ErroCRM as e:
+            return erro(request, str(e))
+        except Exception as e:  # noqa: BLE001
+            return erro(request, f"Não consegui atualizar: {e}")
+        r = Response(headers={"HX-Redirect": f"/carteira?empresa={empresa}&ok={res['abertos']}"})
+        return r
+
+    @app.post("/carteira/revisao", dependencies=protegido)
+    async def carteira_revisao(request: Request):
+        form = await request.form()
+        empresa = str(form.get("empresa") or "")
+        texto = (config.dados.get("ordens_prontas") or {}).get("revisao_carteira") or "Revisão de carteira desta empresa."
+        try:
+            orq.nova_ordem(texto.strip(), empresa)
+        except KeyError as e:
+            return erro(request, str(e).strip("'\""))
+        return Response(headers={"HX-Redirect": f"/chat?empresa={empresa}"})
+
+    # ---- conexões por empresa ---------------------------------------------------
+    CONEXOES = [  # (variável, rótulo, secreta)
+        ("PIPEDRIVE_TOKEN", "Pipedrive: token da API (Configurações pessoais → API)", True),
+        ("EMAIL_USUARIO", "E-mail: endereço da conta", False),
+        ("EMAIL_SENHA_APP", "E-mail: senha de app (no Gmail: Conta Google → Segurança → Senhas de app)", True),
+        ("EMAIL_IMAP_HOST", "E-mail: servidor IMAP (Gmail: imap.gmail.com)", False),
+        ("EMAIL_SMTP_HOST", "E-mail: servidor SMTP (vazio = deduz do IMAP; Gmail: smtp.gmail.com)", False),
+        ("EMAIL_REMETENTE", "E-mail: nome de quem envia (ex.: Clínica Valéria <contato@...>)", False),
+    ]
+
+    def estado_conexoes(slug: str) -> list[dict[str, Any]]:
+        from ..config import nome_variavel_empresa
+
+        out = []
+        for var, rotulo, secreta in CONEXOES:
+            nome = nome_variavel_empresa(var, slug)
+            valor = os.environ.get(nome, "").strip()
+            out.append({"var": var, "nome": nome, "rotulo": rotulo, "secreta": secreta, "preenchida": bool(valor),
+                        "valor": "" if secreta else valor})
+        return out
+
+    @app.post("/empresas/{slug}/conexoes", dependencies=protegido)
+    async def empresa_conexoes(request: Request, slug: str):
+        from ..config import nome_variavel_empresa
+
+        if slug not in orq.conhecimento.empresas:
+            raise HTTPException(404)
+        form = await request.form()
+        mudou = []
+        for var, _, secreta in CONEXOES:
+            valor = str(form.get(var) or "").strip()
+            limpar = form.get(f"limpar_{var}")
+            if not valor and not limpar:
+                continue
+            if not secreta and not limpar and valor == os.environ.get(nome_variavel_empresa(var, slug), ""):
+                continue
+            nome = nome_variavel_empresa(var, slug)
+            try:
+                gravar_variavel_env(config.instalacao / ".env", nome, "" if limpar else valor)
+            except ValueError as e:
+                return erro(request, str(e))
+            os.environ[nome] = "" if limpar else valor
+            mudou.append(var)
+        return Response(headers={"HX-Redirect": f"/empresas/{slug}?conexoes={len(mudou)}#conexoes"})
+
+    @app.post("/empresas/{slug}/conexoes/testar", response_class=HTMLResponse, dependencies=protegido)
+    def empresa_conexoes_testar(request: Request, slug: str):
+        from ..correio import Caixa, ErroEmail, conta_da_empresa
+        from ..crm import ErroCRM, crm_configurado, crm_da_empresa
+
+        linhas = []
+        if crm_configurado(slug):
+            try:
+                with crm_da_empresa(slug) as crm:
+                    conta = crm.contexto_conta()
+                linhas.append(f"✅ Pipedrive: {len(conta['funis'])} funil(is), {len(conta['etapas'])} etapa(s), {len(conta['usuarios'])} usuário(s)")
+            except ErroCRM as e:
+                linhas.append(f"❌ Pipedrive: {e}")
+        else:
+            linhas.append("⚪ Pipedrive: não configurado")
+        try:
+            conta_e = conta_da_empresa(slug)
+            with Caixa(conta_e) as cx:
+                cx.imap.select("INBOX", readonly=True)
+            linhas.append(f"✅ E-mail: entrou em {conta_e.usuario} ({conta_e.imap_host}); envio por {conta_e.smtp_host or '?'} só após aprovação")
+        except ErroEmail as e:
+            linhas.append(("⚪ " if "não configurado" in str(e) else "❌ ") + f"E-mail: {e}")
+        return HTMLResponse("<ul class='teste-conexao'>" + "".join(f"<li>{Markup.escape(l)}</li>" for l in linhas) + "</ul>")
 
     # ---- custos --------------------------------------------------------------
     @app.get("/custos", response_class=HTMLResponse)

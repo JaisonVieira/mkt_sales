@@ -128,7 +128,7 @@ navegador. `uv run agentes desligar` (ou o botão em Sistema) desliga.
 
 Regras que a interface garante:
 - autonomia desligada (`autonomia.liberacoes_ativas: false`): tudo que sai para fora passa pela aprovação, mesmo com liberação registrada;
-- só executa o que tem `status = aprovada`; ações sem canal ligado ficam aprovadas, aguardando a Fase 4/5;
+- só executa o que tem `status = aprovada`; ações sem canal ligado ficam aprovadas, aguardando a Fase 5;
 - rejeições e edições viram memória da empresa;
 - playbook aprovado é gravado em `<pasta de dados>/setores/`; o arquivo do código nunca é reescrito;
 - só aceita acesso desta máquina, e todo clique que muda algo leva um token da sessão (outro site aberto no
@@ -146,6 +146,36 @@ Regras que a interface garante:
   cria o atalho; as próximas só trocam o programa, mantendo perfis, histórico, aprovações e chaves.
   Se o atalho não abrir nada: `instalador\windows\Abrir Agentes (com janela).bat` mostra o erro;
   o registro fica em `<pasta de dados>/data/logs/sistema.log`.
+
+## CRM, e-mail e Carteira (Fase 4)
+
+Cada empresa usa **só as suas** conexões, gravadas no `.env` da pasta de dados (nunca no GitHub).
+Configure pela tela **Empresas → (empresa) → Conexões** e clique em **Testar conexões**:
+
+| Variável | O que é |
+|---|---|
+| `PIPEDRIVE_TOKEN__SLUG` | token da API do Pipedrive (Configurações pessoais → API) |
+| `EMAIL_USUARIO__SLUG`, `EMAIL_SENHA_APP__SLUG` | conta de e-mail; no Gmail use uma **senha de app** |
+| `EMAIL_IMAP_HOST__SLUG` | ex.: `imap.gmail.com` (SMTP é deduzido: `smtp.gmail.com`) |
+| `EMAIL_REMETENTE__SLUG` | opcional, ex.: `Clínica Valéria <contato@...>` |
+
+(`SLUG` = slug da empresa em maiúsculas com `_`, ex.: `CLINICA_VALERIA_AVANZI`.)
+
+O que os agentes podem fazer sozinhos (por permissão em `config.yaml`):
+- **CRM:** buscar, ler histórico, criar/atualizar pessoa, organização, lead, negócio, nota e atividade.
+  Campos de status (ganho/perdido, arquivar, apagar) são recusados pela ferramenta.
+- **E-mail:** ler conversas (só leitura: nada é marcado como lido) e gravar **rascunho** na caixa.
+
+O que só acontece depois do seu clique na Caixa de Aprovação:
+- **enviar e-mail** (assunto, corpo e destinatários conferidos antes de aprovar);
+- **marcar negócio como perdido**, **excluir** e **mesclar** no CRM (os dois últimos com aviso de irreversível);
+- a ação usa a conexão da empresa do item, nunca a de outra.
+
+**Carteira:** espelho dos negócios abertos no Pipedrive (etapa, valor, dias parado, última interação, próxima
+atividade). **Atualizar do Pipedrive** traz os fatos; **Fazer revisão de carteira** manda ao Supervisor a ordem
+pronta `ordens_prontas.revisao_carteira`: os agentes classificam cada negócio (🔴 reativar, 🟠 reaquecer,
+🟡 follow-up, 🟢 em dia), registram a última ação e a próxima proposta, e o que precisar sair (e-mail, perda)
+vai para a aprovação.
 
 ## Modelos
 

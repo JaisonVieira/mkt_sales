@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from .aprovacao import normalizar_acao
 from .config import Config
 from .modelos import Aprovacao, Entrega, Tarefa, agora
 
@@ -85,11 +86,10 @@ def finalizar_ordem(sessoes: sessionmaker[Session], config: Config, raiz_id: int
                 continue
             entrega: Entrega = f.entregas[-1]
             for a in acoes:
-                tipo = str(a.get("tipo")).strip()[:60]
+                tipo, base = normalizar_acao(str(a.get("tipo"))[:60], a)
                 s.add(Aprovacao(
                     entrega_id=entrega.id, empresa_id=f.empresa_id, acao_externa=tipo, categoria=tipo,
-                    payload_json={"destino": a.get("destino"), "payload": a.get("payload"), "motivo": a.get("motivo"),
-                                  "tarefa_id": f.id, "agente": f.agente, "ordem_id": raiz_id},
+                    payload_json={**base, "tarefa_id": f.id, "agente": f.agente, "ordem_id": raiz_id},
                 ))
             f.status = "aguardando_aprovacao"
         raiz.status, raiz.concluido_em = "concluida", agora()

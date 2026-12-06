@@ -117,6 +117,6 @@ _carregado = False
 def _carregar_modulos() -> None:
     global _carregado
     if not _carregado:
-        from . import internas, web  # noqa: F401  (registram as ferramentas ao importar)
+        from . import crm, emails, internas, web  # noqa: F401  (registram as ferramentas ao importar)
 
         _carregado = True

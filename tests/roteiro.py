@@ -17,10 +17,10 @@ def entrega(entregavel: str, **extra: Any) -> Resposta:
                     modelo="falso", uso=Uso(100, 50))
 
 
-def usar(nome: str, **entrada: Any) -> Resposta:
+def usar(_ferramenta: str, /, **entrada: Any) -> Resposta:
     cid = f"t_{uuid.uuid4().hex[:8]}"
-    return Resposta(texto="", chamadas=[ChamadaFerramenta(cid, nome, entrada)],
-                    conteudo_bruto=[{"type": "tool_use", "id": cid, "name": nome, "input": entrada}],
+    return Resposta(texto="", chamadas=[ChamadaFerramenta(cid, _ferramenta, entrada)],
+                    conteudo_bruto=[{"type": "tool_use", "id": cid, "name": _ferramenta, "input": entrada}],
                     parada="tool_use", modelo="falso", uso=Uso(100, 20))
 
 

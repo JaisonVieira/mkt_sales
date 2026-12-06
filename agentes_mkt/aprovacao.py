@@ -27,7 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .config import Config
-from .modelos import Aprovacao, Entrega, Memoria, Tarefa, agora
+from .modelos import Aprovacao, Empresa, Entrega, Memoria, Tarefa, agora
 
 
 class ErroAprovacao(Exception):
@@ -48,10 +48,11 @@ class Campo:
     multilinha: bool
 
 
-_ROTULOS = {"destino": "Destinatário / destino", "payload": "Conteúdo", "conteudo": "Conteúdo do arquivo",
+_ROTULOS = {"motivo_perda": "Motivo da perda (vai para o CRM)", "cc": "Cópia (cc)", "destino": "Destinatário / destino", "payload": "Conteúdo", "conteudo": "Conteúdo do arquivo",
             "assunto": "Assunto", "corpo": "Corpo", "texto": "Texto", "legenda": "Legenda", "horario": "Horário",
             "quando": "Horário", "titulo": "Título", "mensagem": "Mensagem"}
 _NAO_EDITAVEIS = {"motivo", "tarefa_id", "agente", "ordem_id", "setor", "arquivo", "novo"}
+_NAO_EDITAVEIS_DENTRO = {"tipo", "id", "negocio_id", "manter_id", "em_resposta_a"}
 
 
 def campos_editaveis(a: Aprovacao) -> list[Campo]:
@@ -66,7 +67,7 @@ def campos_editaveis(a: Aprovacao) -> list[Campo]:
             campos.append(Campo(chave, _ROTULOS.get(chave, chave), v, len(v) > 80 or "\n" in v or chave in ("payload", "conteudo")))
         elif isinstance(valor, dict):
             for sub, v2 in valor.items():
-                if isinstance(v2, str):
+                if isinstance(v2, str) and sub not in _NAO_EDITAVEIS_DENTRO:
                     campos.append(Campo(f"{chave}.{sub}", _ROTULOS.get(sub, sub), v2, len(v2) > 80 or "\n" in v2))
     return campos
 
@@ -116,9 +117,102 @@ def _exec_playbook(amb: Ambiente, a: Aprovacao) -> dict[str, Any]:
     return {"status": "executada", "arquivo": str(alvo), "copia_anterior": str(copia) if copia else None}
 
 
+def _slug_empresa(amb: Ambiente, a: Aprovacao) -> str:
+    """Credenciais sempre da empresa DO ITEM aprovado (nunca de outra)."""
+    with amb.sessoes() as s:
+        e = s.get(Empresa, a.empresa_id)
+        if e is None:
+            raise ErroAprovacao("empresa do item não existe")
+        return e.slug
+
+
+def _corpo(a_payload: dict[str, Any]) -> dict[str, Any]:
+    corpo = a_payload.get("payload")
+    return corpo if isinstance(corpo, dict) else {}
+
+
+def _validar_email(p: dict[str, Any]) -> None:
+    from .correio import ErroEmail, validar_destinatarios
+
+    c = _corpo(p)
+    try:
+        validar_destinatarios(str(p.get("destino") or ""))
+        if c.get("cc"):
+            validar_destinatarios(str(c["cc"]))
+    except ErroEmail as e:
+        raise ErroAprovacao(f"{e}. Use 'Editar e aprovar' para corrigir.") from e
+    if not str(c.get("assunto") or "").strip():
+        raise ErroAprovacao("o e-mail está sem assunto. Use 'Editar e aprovar' para escrever o assunto.")
+    if not str(c.get("corpo") or "").strip():
+        raise ErroAprovacao("o e-mail está sem texto. Use 'Editar e aprovar'.")
+
+
+def _exec_email(amb: Ambiente, a: Aprovacao) -> dict[str, Any]:
+    from .correio import ErroEmail, conta_da_empresa, enviar, montar_mensagem
+
+    p = a.payload_json
+    _validar_email(p)
+    c = _corpo(p)
+    try:
+        conta = conta_da_empresa(_slug_empresa(amb, a))
+        msg = montar_mensagem(conta, str(p["destino"]), str(c["assunto"]), str(c["corpo"]), c.get("cc"), c.get("em_resposta_a"))
+        mid = enviar(conta, msg)
+    except ErroEmail as e:
+        raise ErroAprovacao(str(e)) from e
+    return {"status": "executada", "mensagem": f"E-mail enviado para {p['destino']}", "message_id": mid}
+
+
+def _exec_crm(amb: Ambiente, a: Aprovacao) -> dict[str, Any]:
+    from .crm import ErroCRM, crm_da_empresa
+
+    c = _corpo(a.payload_json)
+    try:
+        with crm_da_empresa(_slug_empresa(amb, a)) as crm:
+            if a.acao_externa == "crm_marcar_perdido":
+                crm.marcar_perdido(int(c["negocio_id"]), str(c.get("motivo_perda") or ""))
+                msg = f"Negócio {c['negocio_id']} marcado como perdido no CRM"
+            elif a.acao_externa == "crm_excluir":
+                crm.excluir(str(c["tipo"]), c["id"])
+                msg = f"{c['tipo']} {c['id']} apagado do CRM"
+            else:
+                crm.mesclar(str(c["tipo"]), int(c["id"]), int(c["manter_id"]))
+                msg = f"{c['tipo']} {c['id']} mesclado em {c['manter_id']}"
+    except (ErroCRM, KeyError, ValueError) as e:
+        raise ErroAprovacao(f"CRM: {e}") from e
+    return {"status": "executada", "mensagem": msg}
+
+
 EXECUTORES: dict[str, Callable[[Ambiente, Aprovacao], dict[str, Any]]] = {
     "atualizar_playbook": _exec_playbook,
+    "enviar_email": _exec_email,
+    "crm_marcar_perdido": _exec_crm,
+    "crm_excluir": _exec_crm,
+    "crm_mesclar": _exec_crm,
 }
+
+# Conferência antes de aprovar: o que falta para executar vira aviso, e o item continua pendente para edição.
+VALIDADORES: dict[str, Callable[[dict[str, Any]], None]] = {"enviar_email": _validar_email}
+
+# Sinônimos que os agentes usam para a mesma ação.
+SINONIMOS = {"enviar_e-mail": "enviar_email", "email": "enviar_email", "responder_email": "enviar_email",
+             "enviar_emails": "enviar_email"}
+
+
+def normalizar_acao(tipo: str, acao: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """Deixa a ação proposta no formato que a prévia, a edição e o executor esperam."""
+    tipo = SINONIMOS.get(tipo.strip().lower(), tipo.strip())
+    payload = acao.get("payload")
+    destino = acao.get("destino")
+    if tipo == "enviar_email":
+        if not isinstance(payload, dict):
+            payload = {"assunto": "", "corpo": str(payload or "")}
+        payload = {"assunto": str(payload.get("assunto") or payload.get("subject") or ""),
+                   "corpo": str(payload.get("corpo") or payload.get("texto") or payload.get("body") or ""),
+                   **({"cc": str(payload["cc"])} if payload.get("cc") else {}),
+                   **({"em_resposta_a": str(payload["em_resposta_a"])} if payload.get("em_resposta_a") else {})}
+        if not destino:
+            destino = ""
+    return tipo, {"destino": destino, "payload": payload, "motivo": acao.get("motivo")}
 
 
 def guardar_copia(config: Config, arquivo: Path, grupo: str) -> Path:
@@ -215,6 +309,9 @@ def aprovar(amb: Ambiente, aprovacao_id: int, edicao: dict[str, str] | None = No
                     conteudo=(f"O Jaison editou antes de aprovar ({a.acao_externa}). Aprenda o ajuste:\n{dif}"
                               + (f"\nComentário: {comentario.strip()}" if comentario and comentario.strip() else ""))[:1500],
                     origem="edicao"))
+        validar = VALIDADORES.get(a.acao_externa)
+        if validar:
+            validar(a.payload_json or {})  # ErroAprovacao desfaz a transação: nada fica aprovado
         a.status, a.decidido_em = "aprovada", agora()
         a.comentario_usuario = (comentario or "").strip() or None
         _fechar_tarefa_se_decidida(s, _tarefa_de(s, a))

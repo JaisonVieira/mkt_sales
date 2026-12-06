@@ -17,6 +17,7 @@ FERRAMENTAS: dict[str, int] = {
     "crm_criar_pessoa": 4, "crm_atualizar_pessoa": 4, "crm_criar_organizacao": 4, "crm_atualizar_organizacao": 4,
     "crm_criar_lead": 4, "crm_atualizar_lead": 4, "crm_criar_negocio": 4, "crm_atualizar_negocio": 4,
     "crm_propor_exclusao": 4, "crm_propor_mescla": 4, "crm_propor_perdido": 4,
+    "carteira_registrar": 4,
     # e-mail
     "email_ler_threads": 4, "email_criar_rascunho": 4,
     # artes e canais

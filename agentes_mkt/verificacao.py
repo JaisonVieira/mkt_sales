@@ -187,7 +187,16 @@ def verificar(config: Config, rede: bool = False) -> Relatorio:
         faltam = _secoes_faltando(emp.texto, modelo_perfil)
         if faltam:
             r.add(AVISO, S, f"{rotulo}: seções do modelo ausentes no perfil: {', '.join(faltam)}")
-        r.add(INFO, S, f"{rotulo}: credencial Pipedrive em {nome_variavel_empresa('PIPEDRIVE_TOKEN', slug)} (usada na Fase 4)")
+        from .correio import email_configurado
+        from .crm import crm_configurado
+
+        conexoes = [n for n, ok in (("Pipedrive", crm_configurado(slug)), ("e-mail", email_configurado(slug))) if ok]
+        faltam_con = [n for n, ok in (("Pipedrive", crm_configurado(slug)), ("e-mail", email_configurado(slug))) if not ok]
+        if conexoes:
+            r.add(OK, S, f"{rotulo}: conectado a {', '.join(conexoes)}")
+        if faltam_con:
+            r.add(INFO, S, f"{rotulo}: sem {', '.join(faltam_con)} (tela Empresas → Conexões; "
+                           f"variáveis {nome_variavel_empresa('PIPEDRIVE_TOKEN', slug)}, {nome_variavel_empresa('EMAIL_USUARIO', slug)}...)")
 
     S = "Setores"
     if not modelo_playbook.exists():

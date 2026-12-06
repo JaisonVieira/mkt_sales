@@ -68,7 +68,7 @@ agentes:
     modelo: claude-opus-5-5
     esforco: high
     ferramentas: ["@base", "@web", "@crm_leitura", "@crm_notas_atividades", email_ler_threads,
-                  email_criar_rascunho, whatsapp_preparar_mensagem]
+                  email_criar_rascunho, whatsapp_preparar_mensagem, carteira_registrar]
   GUA:
     modelo: claude-opus-5-5
     esforco: high
@@ -83,13 +83,15 @@ agentes:
     ferramentas: ["@base", "@crm_leitura", "@crm_notas_atividades", email_ler_threads, email_criar_rascunho,
                   whatsapp_preparar_mensagem]
   NUT:
-    ferramentas: ["@base", "@crm_leitura", "@crm_notas_atividades", email_criar_rascunho, whatsapp_preparar_mensagem]
+    ferramentas: ["@base", "@crm_leitura", "@crm_notas_atividades", email_criar_rascunho, whatsapp_preparar_mensagem,
+                  carteira_registrar]
   SDR:
     ferramentas: ["@base", "@web", "@crm_leitura", crm_criar_lead, email_criar_rascunho]
   CRM:
     modelo: claude-haiku-5-5
     esforco: medium
-    ferramentas: ["@base", "@crm_leitura", "@crm_notas_atividades", "@crm_escrita", "@crm_propor", email_ler_threads]
+    ferramentas: ["@base", "@crm_leitura", "@crm_notas_atividades", "@crm_escrita", "@crm_propor", email_ler_threads,
+                  carteira_registrar]
   ANA:
     ferramentas: ["@base", "@web", "@crm_leitura", ler_metricas]
   # Exemplo 100% local (sem custo):
@@ -108,6 +110,18 @@ limites:
   trabalhadores_por_agente: 1
   orcamento_diario_tokens_por_empresa: 2000000
   memoria_max_tokens: 1500
+
+# ---------------------------------------------------------------------------
+# Ordens prontas (botões da interface). Texto livre: o Supervisor planeja a partir dele.
+ordens_prontas:
+  revisao_carteira: >-
+    Revisão de carteira desta empresa. 1) CRM: liste os negócios abertos (crm_listar_negocios), monte o dossiê
+    curto de cada um (etapa, valor, dias parado, última interação, próxima atividade, objeções, e-mails) e
+    classifique cada negócio com carteira_registrar (🟢🟡🟠🔴, conforme as regras do seu prompt); garanta
+    próxima atividade em todo negócio aberto. 2) Para os 🟡: NUT prepara o follow-up. 3) Para os 🟠 e 🔴:
+    ESP (com o NUT) prepara o reaquecimento/reativação. Registre a próxima proposta de cada negócio com
+    carteira_registrar. Mensagens para clientes viram rascunho e ação proposta (enviar_email etc.): nada é
+    enviado sem a minha aprovação. Responda com o resumo da carteira por classificação.
 
 # ---------------------------------------------------------------------------
 # Autonomia: DESLIGADA. Tudo que sai para fora (enviar, publicar, responder, gastar, apagar)

@@ -1,0 +1,52 @@
+{% extends "base.html" %}{% block titulo %}Carteira{% endblock %}
+{% block conteudo %}
+<h1>Carteira</h1>
+<p class="dica">Negócios abertos no CRM de cada empresa. O sistema traz os fatos do Pipedrive; a classificação, a última ação e a próxima proposta são registradas pelos agentes na revisão de carteira. Nada é enviado a clientes sem a sua aprovação.</p>
+<form method="get" class="filtros">
+  <select name="empresa" onchange="this.form.submit()">
+    <option value="">Escolha a empresa…</option>
+    {% for e in empresas %}<option value="{{ e.slug }}" {{ 'selected' if filtros.empresa == e.slug }}>{{ e.nome }}</option>{% endfor %}
+  </select>
+  {% if filtros.empresa %}
+  <label><input type="checkbox" name="fechados" value="1" {{ 'checked' if filtros.fechados }} onchange="this.form.submit()"> mostrar fechados</label>
+  {% endif %}
+</form>
+{% if filtros.empresa %}
+  {% if not conectado %}
+    <div class="aviso">Esta empresa ainda não está conectada ao Pipedrive. Cole o token em <a href="/empresas/{{ filtros.empresa }}#conexoes">Empresas → Conexões</a>.</div>
+  {% else %}
+  <div class="acoes">
+    <button hx-post="/carteira/sincronizar" hx-vals='{"empresa": "{{ filtros.empresa }}"}' hx-disabled-elt="this">🔄 Atualizar do Pipedrive</button>
+    <button class="secundario" hx-post="/carteira/revisao" hx-vals='{"empresa": "{{ filtros.empresa }}"}'
+            hx-confirm="Pedir ao Supervisor uma revisão de carteira desta empresa? (CRM classifica; NUT e ESP preparam as mensagens; tudo que for para clientes vem para a sua aprovação)">🧭 Fazer revisão de carteira</button>
+    {% if request.query_params.get('ok') %}<span class="dica">✅ {{ request.query_params.get('ok') }} negócio(s) aberto(s) atualizados.</span>{% endif %}
+  </div>
+  <div class="resumo-classes">
+    <a href="?empresa={{ filtros.empresa }}" class="{{ 'ativo' if not filtros.classe }}">Todos <b>{{ contagem.values()|sum }}</b></a>
+    {% for c, rotulo in [('🔴','reativar'),('🟠','reaquecer'),('🟡','follow-up'),('🟢','em dia'),('—','sem classificação')] %}
+      <a href="?empresa={{ filtros.empresa }}&classe={{ c }}" class="{{ 'ativo' if filtros.classe == c }}">{{ c }} {{ rotulo }} <b>{{ contagem.get(c, 0) }}</b></a>
+    {% endfor %}
+  </div>
+  {% if not negocios %}<p class="vazio">Nenhum negócio aqui. Clique em "Atualizar do Pipedrive".</p>{% else %}
+  <table class="tabela carteira">
+    <tr><th></th><th>Negócio</th><th>Etapa</th><th>Valor</th><th>Parado</th><th>Última interação</th><th>Próxima atividade</th><th>Última ação do sistema</th><th>Próxima proposta</th></tr>
+    {% for n in negocios %}{% set d = n.dados_json or {} %}
+    <tr class="{{ 'fechado' if n.status_crm != 'open' }}">
+      <td class="classe">{{ n.classificacao or '—' }}</td>
+      <td>{% if d.dominio %}<a href="https://{{ d.dominio }}.pipedrive.com/deal/{{ n.id_externo }}" target="_blank" rel="noopener">{{ n.titulo }}</a>{% else %}{{ n.titulo }}{% endif %}
+        <br><small class="meta">#{{ n.id_externo }}{% if d.pessoa %} · {{ d.pessoa }}{% endif %}{% if d.organizacao %} · {{ d.organizacao }}{% endif %}{% if n.status_crm != 'open' %} · {{ n.status_crm }}{% endif %}</small></td>
+      <td>{{ n.etapa or '' }}</td>
+      <td class="nowrap">{% if n.valor %}{{ n.moeda or '' }} {{ '{:,.0f}'.format(n.valor).replace(',', '.') }}{% endif %}</td>
+      <td>{% if n.dias_parado is not none %}<span class="{{ 'erro-curto' if n.dias_parado > 45 else '' }}">{{ n.dias_parado }} d</span>{% endif %}</td>
+      <td>{{ n.ultima_interacao|data('%d/%m/%y') }}</td>
+      <td>{% if n.proxima_atividade %}{{ n.proxima_atividade|data('%d/%m/%y') }}<br><small class="meta">{{ d.proxima_atividade_assunto or '' }}</small>{% else %}<span class="erro-curto">nenhuma</span>{% endif %}</td>
+      <td><small>{{ n.ultima_acao_sistema or '' }}</small>{% if n.ultima_revisao %}<br><small class="meta">revisado {{ n.ultima_revisao|data }}</small>{% endif %}</td>
+      <td><small>{{ n.proxima_proposta or '' }}</small></td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="meta">{{ negocios|length }} negócio(s) · valor somado {{ '{:,.0f}'.format(total_valor).replace(',', '.') }}</p>
+  {% endif %}
+  {% endif %}
+{% endif %}
+{% endblock %}

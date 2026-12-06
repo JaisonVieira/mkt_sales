@@ -32,6 +32,27 @@
       <button class="link" hx-post="/empresas/{{ slug }}/memoria/{{ m.id }}/apagar" hx-target="#mem-{{ m.id }}" hx-swap="outerHTML" hx-confirm="Apagar este aprendizado?">apagar</button></li>{% endfor %}</ul>{% endif %}
   </aside>
 </div>
+{% if not nova %}
+<section id="conexoes" class="caixa conexoes">
+  <h2>Conexões desta empresa</h2>
+  <p class="dica">Ficam só no arquivo .env da pasta de dados desta máquina (nunca no GitHub). Campos secretos não são mostrados de volta: deixe em branco para manter o que já está salvo. Cada empresa usa só as suas conexões.</p>
+  {% if conexoes_salvas %}<div class="aviso ok">Conexões salvas ({{ conexoes_salvas }} alteração(ões)).</div>{% endif %}
+  <form hx-post="/empresas/{{ slug }}/conexoes" autocomplete="off">
+    {% for c in conexoes %}
+    <label>{{ c.rotulo }} {% if c.preenchida %}<span class="etiqueta">✓ salvo</span>{% endif %}
+      <input name="{{ c.var }}" {% if c.secreta %}type="password" placeholder="{{ '•••••• (deixe em branco para manter)' if c.preenchida else '' }}"{% else %}value="{{ c.valor }}"{% endif %} autocomplete="off">
+      <small class="meta">{{ c.nome }}{% if c.preenchida %} · <label class="inline"><input type="checkbox" name="limpar_{{ c.var }}" value="1"> apagar</label>{% endif %}</small>
+    </label>
+    {% endfor %}
+    <div class="acoes">
+      <button type="submit">Salvar conexões</button>
+      <button type="button" class="secundario" hx-post="/empresas/{{ slug }}/conexoes/testar" hx-target="#teste-conexao" hx-disabled-elt="this">Testar conexões</button>
+    </div>
+  </form>
+  <div id="teste-conexao"></div>
+  <p class="dica">Envio de e-mail só acontece depois que você aprova na Caixa de Aprovação.</p>
+</section>
+{% endif %}
 <script>
 function irParaLinha(n) {
   const t = document.getElementById("texto"), linhas = t.value.split("\n");
