@@ -13,8 +13,30 @@ from dotenv import load_dotenv
 
 
 def raiz_projeto() -> Path:
-    """Pasta do sistema: $AGENTES_HOME ou a pasta atual."""
+    """Pasta do código: $AGENTES_HOME ou a pasta atual."""
     return Path(os.environ.get("AGENTES_HOME", Path.cwd())).resolve()
+
+
+def pasta_instalacao_padrao(raiz: Path | None = None) -> Path:
+    """Pasta de dados desta máquina: $AGENTES_DADOS, o caminho gravado em <código>/.instalacao
+    pelo `agentes instalar --pasta`, ou ~/agentes-mkt-dados.
+
+    Guarda o que é desta instalação e nunca vai para o Git: perfis das empresas, .env, banco, artes
+    e ajustes locais (agentes/, protocolos/, setores/ com o mesmo nome de arquivo substituem os do código).
+    """
+    if os.environ.get("AGENTES_DADOS"):
+        return Path(os.environ["AGENTES_DADOS"]).expanduser().resolve()
+    ponteiro = (raiz or raiz_projeto()) / ".instalacao"
+    if ponteiro.exists() and ponteiro.read_text(encoding="utf-8").strip():
+        return Path(ponteiro.read_text(encoding="utf-8").strip()).expanduser().resolve()
+    return (Path.home() / "agentes-mkt-dados").resolve()
+
+
+def _mesclar(base: dict, extra: dict) -> dict:
+    saida = dict(base)
+    for k, v in (extra or {}).items():
+        saida[k] = _mesclar(saida[k], v) if isinstance(v, dict) and isinstance(saida.get(k), dict) else v
+    return saida
 
 
 @dataclass
@@ -29,12 +51,46 @@ class ConfigAgente:
 
 @dataclass
 class Config:
-    raiz: Path
+    raiz: Path  # código (repositório)
     dados: dict[str, Any] = field(default_factory=dict)
+    instalacao: Path | None = None  # dados desta máquina; None = a própria pasta do código
+
+    def __post_init__(self) -> None:
+        self.instalacao = (self.instalacao or self.raiz).resolve()
 
     # ---- caminhos -------------------------------------------------------
+    def _rel(self, chave: str) -> str:
+        return self.dados["caminhos"][chave]
+
+    def pastas(self, chave: str) -> list[Path]:
+        """Onde procurar arquivos, da maior para a menor prioridade.
+
+        empresas: só a pasta da instalação (perfis nunca vêm do código).
+        agentes, protocolos, setores: instalação (ajustes locais) e depois o código.
+        """
+        rel = self._rel(chave)
+        if chave == "empresas":
+            return [(self.instalacao / rel).resolve()]
+        return list(dict.fromkeys([(self.instalacao / rel).resolve(), (self.raiz / rel).resolve()]))
+
     def caminho(self, chave: str) -> Path:
-        return (self.raiz / self.dados["caminhos"][chave]).resolve()
+        """Pasta (ou arquivo) principal: empresas e dados na instalação; o resto no código.
+        Para o Supervisor, vale a cópia da instalação se existir."""
+        rel = self._rel(chave)
+        if chave in ("empresas", "dados"):
+            return (self.instalacao / rel).resolve()
+        if chave == "supervisor":
+            local = (self.instalacao / rel).resolve()
+            return local if local.exists() else (self.raiz / rel).resolve()
+        return (self.raiz / rel).resolve()
+
+    def modelo(self, chave: str, nome: str) -> Path:
+        """Arquivo-modelo (ex.: _MODELO_PERFIL_EMPRESA.md): instalação primeiro, depois o código."""
+        for base in (self.instalacao, self.raiz):
+            p = (base / self._rel(chave) / nome).resolve()
+            if p.exists():
+                return p
+        return (self.raiz / self._rel(chave) / nome).resolve()
 
     @property
     def pasta_dados(self) -> Path:
@@ -101,11 +157,20 @@ def credencial(nome: str, slug: str) -> str | None:
     return valor or None
 
 
-def carregar_config(raiz: Path | None = None) -> Config:
+def carregar_config(raiz: Path | None = None, instalacao: Path | None = None) -> Config:
+    """Lê config.yaml do código, mesclado com config.local.yaml da instalação (se houver).
+
+    `.env`: primeiro o da instalação, depois o do código (o primeiro que definir uma variável vale).
+    """
     raiz = (raiz or raiz_projeto()).resolve()
+    instalacao = (instalacao or pasta_instalacao_padrao(raiz)).resolve()
+    load_dotenv(instalacao / ".env", override=False)
     load_dotenv(raiz / ".env", override=False)
     arquivo = raiz / "config.yaml"
     if not arquivo.exists():
         raise FileNotFoundError(f"config.yaml não encontrado em {raiz}")
     dados = yaml.safe_load(arquivo.read_text(encoding="utf-8")) or {}
-    return Config(raiz=raiz, dados=dados)
+    local = instalacao / "config.local.yaml"
+    if local.exists() and local.resolve() != arquivo.resolve():
+        dados = _mesclar(dados, yaml.safe_load(local.read_text(encoding="utf-8")) or {})
+    return Config(raiz=raiz, dados=dados, instalacao=instalacao)

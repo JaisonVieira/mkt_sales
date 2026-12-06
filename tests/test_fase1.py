@@ -62,7 +62,7 @@ def test_check_acusa_agente_sem_prompt_e_ferramenta_proibida(config, raiz):
     (raiz / "config.yaml").write_text(texto, encoding="utf-8")
     from agentes_mkt.config import carregar_config
 
-    rel = verificar(carregar_config(raiz))
+    rel = verificar(carregar_config(raiz, raiz))
     msgs = [m for n, _, m in rel.itens if n == ERRO]
     assert any("XYZ está em config.yaml mas não tem prompt" in m for m in msgs)
     assert any("executar_acao_aprovada" in m for m in msgs)

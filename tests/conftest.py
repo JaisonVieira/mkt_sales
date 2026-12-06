@@ -14,14 +14,14 @@ def raiz(tmp_path, monkeypatch) -> Path:
     """Cópia descartável da pasta de exemplo (os testes podem alterar arquivos à vontade)."""
     destino = tmp_path / "sistema"
     shutil.copytree(FIXTURE, destino)
-    for var in ("ANTHROPIC_API_KEY", "PIPEDRIVE_TOKEN__PADARIA_ALFA", "PIPEDRIVE_TOKEN__ESCRITORIO_BETA"):
+    for var in ("AGENTES_DADOS", "ANTHROPIC_API_KEY", "PIPEDRIVE_TOKEN__PADARIA_ALFA", "PIPEDRIVE_TOKEN__ESCRITORIO_BETA"):
         monkeypatch.delenv(var, raising=False)
     return destino
 
 
 @pytest.fixture
 def config(raiz):
-    return carregar_config(raiz)
+    return carregar_config(raiz, raiz)
 
 
 @pytest.fixture

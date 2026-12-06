@@ -87,11 +87,27 @@ def verificar(config: Config, rede: bool = False) -> Relatorio:
 
     # --- Pastas -------------------------------------------------------------
     S = "Pastas"
-    for chave in ("agentes", "empresas", "setores", "protocolos"):
+    r.add(OK, S, f"código: {c.raiz}")
+    if c.instalacao.is_dir():
+        r.add(OK, S, f"dados desta máquina: {c.instalacao}")
+    else:
+        r.add(ERRO, S, f"pasta de dados {c.instalacao} não existe: rode `uv run agentes instalar`")
+    for chave in ("agentes", "setores", "protocolos"):
         p = c.caminho(chave)
         r.add(OK if p.is_dir() else ERRO, S, f"{chave}/ {'encontrada' if p.is_dir() else 'NÃO encontrada'} ({p})")
+    p = c.caminho("empresas")
+    if not p.is_dir():
+        r.add(ERRO, S, f"perfis das empresas: {p} não existe (rode `uv run agentes instalar`)")
     sup = c.caminho("supervisor")
     r.add(OK if sup.exists() else ERRO, S, f"{sup.name} {'encontrado' if sup.exists() else 'NÃO encontrado'}")
+    if c.instalacao != c.raiz:
+        for chave in ("agentes", "protocolos", "setores"):
+            local = c.instalacao / c._rel(chave)
+            for arq in sorted(local.glob("*.md")) if local.is_dir() else []:
+                original = c.raiz / c._rel(chave) / arq.name
+                r.add(INFO, S, f"ajuste local: {chave}/{arq.name} " + ("substitui o do código" if original.exists() else "(só nesta máquina)"))
+        if list((c.raiz / c._rel("empresas")).glob("[!_]*.md")):
+            r.add(AVISO, S, f"há perfis em {c.raiz / c._rel('empresas')}, que são ignorados: os perfis ficam em {p}")
 
     k = Conhecimento(c)
     for aviso in k.avisos:
@@ -145,12 +161,12 @@ def verificar(config: Config, rede: bool = False) -> Relatorio:
 
     # --- Empresas e playbooks -----------------------------------------------
     S = "Empresas"
-    modelo_perfil = c.caminho("empresas") / "_MODELO_PERFIL_EMPRESA.md"
-    modelo_playbook = c.caminho("setores") / "_MODELO_PLAYBOOK_SETOR.md"
+    modelo_perfil = c.modelo("empresas", "_MODELO_PERFIL_EMPRESA.md")
+    modelo_playbook = c.modelo("setores", "_MODELO_PLAYBOOK_SETOR.md")
     if not modelo_perfil.exists():
         r.add(AVISO, S, "empresas/_MODELO_PERFIL_EMPRESA.md não encontrado (usado para cadastrar empresa nova)")
     if not k.empresas:
-        r.add(ERRO, S, "nenhum perfil em empresas/")
+        r.add(ERRO, S, f"nenhum perfil em {c.caminho('empresas')} (copie os perfis para lá ou rode `uv run agentes instalar --do-git`)")
     usados: set[str] = set()
     for slug, emp in sorted(k.empresas.items()):
         rotulo = f"{slug} ({emp.nome})"

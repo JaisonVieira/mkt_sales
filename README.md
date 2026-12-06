@@ -1,16 +1,30 @@
 # Sistema local de agentes de marketing e pré-vendas
 
-Multiempresa e independente de setor. Todo o conhecimento vive em arquivos `.md`; o código só os lê:
+Multiempresa e independente de setor. O conhecimento vive em arquivos `.md`; o código só os lê.
+
+## Duas pastas: código e dados da máquina
+
+**Código (este repositório)**: igual em todas as máquinas, atualizado pelo Git.
 
 | Pasta/arquivo | Conteúdo |
 |---|---|
 | `02_SUPERVISOR.md`, `agentes/*.md` | Prompts dos agentes (código no cabeçalho `# AGENTE: XXX — Nome`) |
-| `empresas/<slug>.md` | Perfil da empresa; `setor:` aponta para o playbook |
-| `setores/<setor>.md` | Playbook do setor |
+| `setores/<setor>.md` | Playbooks de setor (genéricos) |
 | `protocolos/*.md` | Regras comuns, injetadas em todos os agentes |
+| `empresas/_MODELO_PERFIL_EMPRESA.md` | Modelo para cadastrar empresa |
 | `config.yaml` | Modelo e ferramentas de cada agente, limites, rotinas |
-| `.env` | Segredos (copie de `.env.example`); credenciais por empresa: `NOME__SLUG` |
 | `docs/` | LEIA-ME, prompt mestre e comandos do dia a dia do pacote original |
+
+**Dados desta máquina** (padrão `~/agentes-mkt-dados`; no Windows `C:\Users\<você>\agentes-mkt-dados`):
+nunca vai para o Git e é diferente em cada computador.
+
+| Pasta/arquivo | Conteúdo |
+|---|---|
+| `empresas/<slug>.md` | Perfis **só das empresas atendidas nesta máquina** (`setor:` aponta para o playbook) |
+| `.env` | Chaves e tokens; credenciais por empresa: `NOME__SLUG` (ex.: `PIPEDRIVE_TOKEN__CLINICA_VALERIA_AVANZI`) |
+| `data/` | Banco, artes, backups |
+| `config.local.yaml` | Ajustes de `config.yaml` só desta máquina (opcional) |
+| `agentes/`, `protocolos/`, `setores/` | Ajustes locais (opcional): mesmo nome de arquivo substitui o do código só aqui |
 
 Arquivos que começam com `_` são modelos e não viram empresa nem setor.
 
@@ -20,12 +34,21 @@ Arquivos que começam com `_` são modelos e não viram empresa nem setor.
 uv sync
 ```
 
+Na máquina do Jaison (recupera os 3 perfis que estavam no repositório):
 ```bash
-cp .env.example .env
+uv run agentes instalar --do-git
 ```
 
-Credencial da Anthropic: rode `ant auth login` (login pelo navegador, sem chave em arquivo) ou preencha
-`ANTHROPIC_API_KEY` no `.env`.
+Numa máquina de uma empresa só (ex.: Clínica), copiando o perfil de um arquivo:
+```bash
+uv run agentes instalar --copiar caminho/para/clinica-valeria-avanzi.md
+```
+
+O `instalar` cria a pasta de dados, o `.env` (a partir do `.env.example`) e mostra onde preencher as chaves.
+`--pasta D:\Agentes` escolhe outro lugar. Rodar de novo não sobrescreve nada.
+
+Credencial da Anthropic: chave em `ANTHROPIC_API_KEY` no `.env` da pasta de dados (crie em
+console.anthropic.com → Settings → API Keys) ou `ant auth login`.
 
 ## Comandos (Fase 1)
 

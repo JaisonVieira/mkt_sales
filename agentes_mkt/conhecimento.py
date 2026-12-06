@@ -133,10 +133,20 @@ class Conhecimento:
         c = self.config
         arquivos = [c.caminho("supervisor")]
         for chave in ("agentes", "empresas", "setores", "protocolos"):
-            pasta = c.caminho(chave)
-            if pasta.is_dir():
-                arquivos.extend(sorted(pasta.glob("*.md")))
+            for pasta in c.pastas(chave):
+                if pasta.is_dir():
+                    arquivos.extend(sorted(pasta.glob("*.md")))
         return arquivos
+
+    def _mesclados(self, chave: str) -> list[Path]:
+        """Arquivos .md da pasta (sem modelos '_'); mesmo nome na instalação substitui o do código."""
+        escolhidos: dict[str, Path] = {}
+        for pasta in self.config.pastas(chave):
+            if pasta.is_dir():
+                for p in pasta.glob("*.md"):
+                    if not p.name.startswith("_"):
+                        escolhidos.setdefault(p.name, p)
+        return [escolhidos[n] for n in sorted(escolhidos)]
 
     def _calcular_assinatura(self) -> tuple:
         sig = []
@@ -170,53 +180,37 @@ class Conhecimento:
         self.agentes = {}
         if self.supervisor:
             self.agentes[self.supervisor.codigo] = self.supervisor
-        pasta = c.caminho("agentes")
-        if pasta.is_dir():
-            for p in sorted(pasta.glob("*.md")):
-                if p.name.startswith("_"):
-                    continue
-                ag = self._ler_agente(p)
-                if ag is None:
-                    continue
-                if ag.codigo in self.agentes:
-                    self.avisos.append(
-                        f"Código {ag.codigo} repetido em {p.name} e {self.agentes[ag.codigo].caminho.name}; mantido o primeiro"
-                    )
-                    continue
-                self.agentes[ag.codigo] = ag
+        for p in self._mesclados("agentes"):
+            ag = self._ler_agente(p)
+            if ag is None:
+                continue
+            if ag.codigo in self.agentes:
+                self.avisos.append(
+                    f"Código {ag.codigo} repetido em {p} e {self.agentes[ag.codigo].caminho}; mantido o primeiro"
+                )
+                continue
+            self.agentes[ag.codigo] = ag
 
         self.setores = {}
-        pasta = c.caminho("setores")
-        if pasta.is_dir():
-            for p in sorted(pasta.glob("*.md")):
-                if p.name.startswith("_"):
-                    continue
-                self.setores[p.stem.lower()] = Setor(slug=p.stem.lower(), caminho=p, texto=p.read_text(encoding="utf-8"))
+        for p in self._mesclados("setores"):
+            self.setores[p.stem.lower()] = Setor(slug=p.stem.lower(), caminho=p, texto=p.read_text(encoding="utf-8"))
 
         self.empresas = {}
-        pasta = c.caminho("empresas")
-        if pasta.is_dir():
-            for p in sorted(pasta.glob("*.md")):
-                if p.name.startswith("_"):
-                    continue
-                texto = p.read_text(encoding="utf-8")
-                self.empresas[p.stem] = Empresa(
-                    slug=p.stem,
-                    nome=self._nome_empresa(texto, p.stem),
-                    slug_declarado=_slug_declarado(texto),
-                    setor=normalizar_setor(ler_campo(texto, "setor")),
-                    caminho=p,
-                    texto=texto,
-                    pendencias=texto.count(PREENCHER),
-                )
+        for p in self._mesclados("empresas"):
+            texto = p.read_text(encoding="utf-8")
+            self.empresas[p.stem] = Empresa(
+                slug=p.stem,
+                nome=self._nome_empresa(texto, p.stem),
+                slug_declarado=_slug_declarado(texto),
+                setor=normalizar_setor(ler_campo(texto, "setor")),
+                caminho=p,
+                texto=texto,
+                pendencias=texto.count(PREENCHER),
+            )
 
         self.protocolos = []
-        pasta = c.caminho("protocolos")
-        if pasta.is_dir():
-            for p in sorted(pasta.glob("*.md")):
-                if p.name.startswith("_"):
-                    continue
-                self.protocolos.append(Documento(caminho=p, texto=p.read_text(encoding="utf-8")))
+        for p in self._mesclados("protocolos"):
+            self.protocolos.append(Documento(caminho=p, texto=p.read_text(encoding="utf-8")))
 
     @staticmethod
     def _nome_empresa(texto: str, slug: str) -> str:

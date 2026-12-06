@@ -5,3 +5,7 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
+.instalacao
+# Perfis das empresas ficam na pasta de dados de cada máquina (agentes instalar), nunca no Git
+empresas/*
+!empresas/_MODELO_PERFIL_EMPRESA.md

@@ -1,5 +1,6 @@
 """Comando `agentes`.
 
+  uv run agentes instalar [--do-git] [-e ...] prepara a pasta de dados desta máquina (perfis, .env, banco)
   uv run agentes check [--rede] [-v]          valida tudo (perfis → playbooks, agentes, ferramentas, banco)
   uv run agentes prompt AGENTE [EMPRESA]      mostra o prompt montado (sem chamar o LLM)
   uv run agentes llm-teste AGENTE [EMPRESA]   faz 1 chamada curta ao LLM do agente e mostra tokens e custo
@@ -26,6 +27,35 @@ def _cmd_check(args) -> int:
     rel = verificar(carregar_config(), rede=args.rede)
     print(rel.texto(detalhado=args.verbose))
     return 1 if rel.erros else 0
+
+
+def _cmd_instalar(args) -> int:
+    from pathlib import Path
+
+    from .config import raiz_projeto
+    from .instalacao import ARQUIVO_PONTEIRO, instalar
+
+    raiz = raiz_projeto()
+    if args.pasta:
+        pasta = Path(args.pasta).expanduser().resolve()
+        (raiz / ARQUIVO_PONTEIRO).write_text(str(pasta), encoding="utf-8")
+        cfg = carregar_config(raiz, pasta)
+    else:
+        cfg = carregar_config(raiz)
+    res = instalar(cfg, empresas=args.empresas, do_git=args.do_git, copiar=[Path(a) for a in args.copiar or []])
+    print(f"Pasta de dados desta máquina: {res.pasta}\n")
+    for c in res.criados:
+        print(f"  ✅ criado: {c}")
+    for pf in res.perfis:
+        print(f"  ✅ perfil: empresas/{pf}")
+    for a in res.avisos:
+        print(f"  ⚠️  {a}")
+    existentes = sorted(p.name for p in (res.pasta / "empresas").glob("[!_]*.md"))
+    print(f"\nEmpresas nesta máquina: {', '.join(existentes) or 'nenhuma'}")
+    print("\nPróximos passos:")
+    print(f"  1. Preencha as chaves em {res.pasta / '.env'}")
+    print("  2. uv run agentes check")
+    return 0
 
 
 def _cmd_empresas(args) -> int:
@@ -219,6 +249,13 @@ def _cmd_aprovacoes(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="agentes", description="Sistema local de agentes de marketing e pré-vendas")
     sub = ap.add_subparsers(dest="comando", required=True)
+
+    p = sub.add_parser("instalar", help="prepara a pasta de dados desta máquina")
+    p.add_argument("--pasta", help="onde criar a pasta de dados (padrão: ~/agentes-mkt-dados)")
+    p.add_argument("--do-git", action="store_true", help="recupera os perfis que estavam no repositório (histórico do Git)")
+    p.add_argument("-e", "--empresas", nargs="+", help="só estas empresas (slugs), ex.: -e clinica-valeria-avanzi")
+    p.add_argument("--copiar", nargs="+", metavar="ARQUIVO", help="copia perfis .md para empresas/")
+    p.set_defaults(func=_cmd_instalar)
 
     p = sub.add_parser("check", help="valida configuração, prompts, perfis, playbooks e banco")
     p.add_argument("--rede", action="store_true", help="também testa a conexão com Anthropic/Ollama")
