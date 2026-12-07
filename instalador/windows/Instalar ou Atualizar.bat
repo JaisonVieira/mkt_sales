@@ -33,7 +33,7 @@ echo [1/5] uv pronto.
 echo [2/5] Fechando o sistema, se estiver aberto...
 if exist "%DESTINO%\pyproject.toml" (
   pushd "%DESTINO%"
-  "%UV%" run --no-sync agentes desligar >nul 2>nul
+  "%UV%" run --no-sync python -m agentes_mkt desligar >nul 2>nul
   popd
 )
 
@@ -56,11 +56,11 @@ if errorlevel 1 (
 )
 
 echo [5/5] Pasta de dados, perfis e atalho...
-"%UV%" run --no-sync agentes instalar
-for %%f in ("%~dp0perfis\*.md") do "%UV%" run --no-sync agentes instalar --copiar "%%~ff"
-"%UV%" run --no-sync agentes atalho
+"%UV%" run --no-sync python -m agentes_mkt instalar
+for %%f in ("%~dp0perfis\*.md") do "%UV%" run --no-sync python -m agentes_mkt instalar --copiar "%%~ff"
+"%UV%" run --no-sync python -m agentes_mkt atalho
 echo.
-"%UV%" run --no-sync agentes check
+"%UV%" run --no-sync python -m agentes_mkt check
 popd
 
 echo.

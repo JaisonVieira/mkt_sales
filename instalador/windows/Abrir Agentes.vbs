@@ -9,4 +9,4 @@ pasta = fso.GetParentFolderName(fso.GetParentFolderName(fso.GetParentFolderName(
 sh.CurrentDirectory = pasta
 uv = sh.ExpandEnvironmentStrings("%USERPROFILE%") & "\.local\bin\uv.exe"
 If Not fso.FileExists(uv) Then uv = "uv"
-sh.Run """" & uv & """ run agentes abrir", 0, False
+sh.Run """" & uv & """ run python -m agentes_mkt abrir", 0, False
