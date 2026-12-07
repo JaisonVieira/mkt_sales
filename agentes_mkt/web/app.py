@@ -1165,4 +1165,14 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
         return HTMLResponse(f"<h1>{exc.status_code}</h1><p>{Markup.escape(str(exc.detail))}</p><p><a href='/'>Voltar</a></p>",
                             status_code=exc.status_code)
 
+    @app.exception_handler(Exception)
+    async def erro_inesperado(request: Request, exc: Exception):
+        # Falha não prevista: registra o detalhe no sistema.log e mostra o motivo na tela (em vez de só "500").
+        import logging
+
+        logging.getLogger("agentes").exception("erro na tela %s %s", request.method, request.url.path)
+        texto = (f"Erro inesperado em {request.url.path}: {type(exc).__name__}: {exc}. "
+                 "Nada foi enviado. Detalhes em data/logs/sistema.log (mande ao suporte).")
+        return HTMLResponse(str(Markup.escape(texto[:600])), status_code=500)
+
     return app
