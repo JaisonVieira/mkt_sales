@@ -332,6 +332,51 @@ def test_cli_backup_e_restaurar(config, monkeypatch, capsys):
     assert cli.main(["restaurar", str(arq), "--sim"]) == 0
 
 
+def test_limpar_apaga_trabalho_mantem_empresas_e_memoria_e_da_para_desfazer(config, monkeypatch, capsys):
+    from agentes_mkt import cli, limpeza
+    from agentes_mkt.modelos import Entrega, LogExecucao, Rotina
+
+    from .test_fase2 import test_ciclo_completo_com_devolucao_gua_e_aprovacao as ordem_com_aprovacao
+
+    ordem_com_aprovacao(config)  # deixa ordem, tarefas, entregas, 1 aprovação pendente, memória e custos
+    fabrica = __import__("agentes_mkt.db", fromlist=["x"]).iniciar_banco(config)
+    with fabrica.begin() as s:
+        eid = s.scalars(select(Empresa.id).where(Empresa.slug == "padaria-alfa")).one()
+        t = s.scalars(select(Tarefa)).first()
+        s.add(Rotina(nome="resumo", empresa_id=eid, ligada=True, cron="0 8 * * *", ultima_tarefa_id=t.id, ultimo_resultado="ok"))
+    antes = limpeza.contar(config)
+    assert antes["aprovações"] == 1 and antes["tarefas"] and antes["memória"]
+
+    monkeypatch.setattr(cli, "carregar_config", lambda *a, **k: config)
+    monkeypatch.setattr("builtins.input", lambda _: "não")
+    assert cli.main(["limpar"]) == 1 and "Nada foi feito" in capsys.readouterr().out
+    assert limpeza.contar(config) == antes
+
+    assert cli.main(["limpar", "--sim"]) == 0
+    with fabrica() as s:
+        for m in (Aprovacao, Tarefa, Entrega, LogExecucao):
+            assert not s.scalars(select(m)).first(), m
+        assert s.scalars(select(Memoria)).first() is not None, "memória fica sem --memoria"
+        assert s.scalars(select(Empresa)).first() is not None
+        r = s.scalars(select(Rotina)).one()
+        assert r.ligada and r.ultima_tarefa_id is None
+    seguro = [b for b in backup.listar(config) if "antes-da-limpeza" in b.nome]
+    assert len(seguro) == 1
+    monkeypatch.setitem(config.dados, "backup", {"manter_diarios": 1, "manter_mensais": 0})
+    backup.fazer(config, "teste")
+    assert seguro[0].caminho.exists(), "a retenção nunca apaga o backup de antes da limpeza"
+
+    assert cli.main(["limpar", "--sim", "--memoria"]) == 0
+    with fabrica() as s:
+        assert s.scalars(select(Memoria)).first() is None
+    fabrica.kw["bind"].dispose()
+    import gc
+
+    gc.collect()  # fecha as conexões que a ordem de teste deixou abertas (como o sistema fechado)
+    backup.restaurar(config, seguro[0].caminho)  # desfaz: volta tudo
+    assert limpeza.contar(config) == antes
+
+
 # --------------------------------------------------------------------------- telas
 def test_todas_as_telas_abrem_e_arquivos_nao_vaza_banco_nem_token(config):
     orq, _ = montar(config, {})

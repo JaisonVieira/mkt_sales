@@ -439,6 +439,28 @@ def _cmd_restaurar(args) -> int:
     return 0
 
 
+def _cmd_limpar(args) -> int:
+    from . import backup, limpeza
+
+    config = carregar_config()
+    print("Isto apaga TODO o trabalho desta máquina: ordens, tarefas, entregas, itens da Caixa de Aprovação")
+    print("e o histórico de custos" + (", e também a MEMÓRIA (aprendizados)." if args.memoria else ". A memória (aprendizados) é mantida."))
+    print("Ficam: empresas e perfis, chaves, rotinas e autonomia. Antes, sai um backup 'antes-da-limpeza'.")
+    print("Hoje há: " + ", ".join(f"{v} {k}" for k, v in limpeza.contar(config).items()))
+    if not args.sim and input("Digite LIMPAR para continuar: ").strip() != "LIMPAR":
+        print("Nada foi feito.")
+        return 1
+    try:
+        res = limpeza.limpar(config, memoria=args.memoria)
+    except backup.ErroBackup as e:
+        print(f"❌ {e}")
+        return 1
+    print("✅ Limpo: " + ", ".join(f"{v} {k}" for k, v in res.apagados.items()))
+    print(f"   Para desfazer: uv run python -m agentes_mkt restaurar \"{res.backup.caminho}\"")
+    print("   Abra o sistema de novo pelo atalho.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="agentes", description="Sistema local de agentes de marketing e pré-vendas")
     sub = ap.add_subparsers(dest="comando", required=True)
@@ -509,6 +531,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("arquivo", help="o .zip do backup (data/backups/diarios/...)")
     p.add_argument("--sim", action="store_true", help="não pede confirmação")
     p.set_defaults(func=_cmd_restaurar)
+
+    p = sub.add_parser("limpar", help="apaga ordens, tarefas, entregas e aprovações para recomeçar (com o sistema FECHADO; faz backup antes)")
+    p.add_argument("--memoria", action="store_true", help="apaga também a memória (aprendizados)")
+    p.add_argument("--sim", action="store_true", help="não pede confirmação")
+    p.set_defaults(func=_cmd_limpar)
 
     for nome in ("abrir", "web"):
         p = sub.add_parser(nome, help="abre a interface web (liga servidor e trabalhadores se ainda não estiverem no ar)")

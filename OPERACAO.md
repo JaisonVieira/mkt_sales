@@ -75,6 +75,14 @@ Também há o botão **Fazer backup agora** na tela Sistema, que mostra os últi
    `...-antes-da-restauracao.zip`: se escolheu o backup errado, restaure esse.
 3. Abra o sistema de novo.
 
+**Limpar para recomeçar do zero** (apaga ordens, tarefas, entregas, a Caixa de Aprovação e o histórico de
+custos; mantém empresas, perfis, chaves, rotinas, autonomia e a memória):
+1. Desligue o sistema (tela Sistema → Desligar).
+2. Rode `uv run python -m agentes_mkt limpar` e digite `LIMPAR`. Para apagar também a memória (aprendizados),
+   acrescente `--memoria`.
+3. Antes de apagar, sai um backup `...-antes-da-limpeza.zip` (nunca apagado pela retenção). Para desfazer,
+   restaure esse arquivo; o comando mostra o caminho.
+
 Para mudar de computador: instale o programa na máquina nova, copie o `.env` guardado para a pasta de dados
 e restaure o último backup.
 

@@ -155,7 +155,7 @@ def limpar(config: Config) -> list[Path]:
         manter.add(meses[mes].caminho)
     apagados = []
     for i in lista:
-        if i.caminho not in manter and "restauracao" not in i.nome:
+        if i.caminho not in manter and "-antes-da-" not in i.nome:
             i.caminho.unlink(missing_ok=True)
             apagados.append(i.caminho)
     return apagados
@@ -180,7 +180,7 @@ def sistema_aberto(config: Config) -> bool:
 
 def restaurar(config: Config, arquivo: Path) -> InfoBackup:
     """Volta o banco e os perfis de um backup. O sistema precisa estar FECHADO.
-    Antes, guarda o estado atual como 'antes-da-restauracao' (nunca apagado pela retenção)."""
+    Antes, guarda o estado atual como 'antes-da-restauracao' (os 'antes-da-…' nunca são apagados pela retenção)."""
     arquivo = Path(arquivo).expanduser().resolve()
     if not arquivo.is_file():
         raise ErroBackup(f"arquivo não encontrado: {arquivo}")
