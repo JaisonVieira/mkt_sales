@@ -1,0 +1,69 @@
+{% extends "base.html" %}{% block titulo %}Autonomia{% endblock %}
+{% block conteudo %}
+<h1>Autonomia <small>o que os agentes podem fazer sem perguntar</small></h1>
+{% if msg %}<div class="aviso ok">{{ msg }}</div>{% endif %}
+
+<section class="caixa chave-geral {{ 'ligada' if ligada else '' }}">
+  {% if ligada %}
+  <h2>🟠 Chave geral: LIGADA</h2>
+  <p>As liberações ativas abaixo valem: itens dessas empresas e categorias saem sem passar por você (até o limite diário de cada uma). Tudo continua registrado na Caixa de Aprovação.</p>
+  <button class="perigo" hx-post="/autonomia/chave" hx-vals='{"ligar": "0"}' hx-confirm="Desligar a autonomia? Tudo volta a esperar a sua aprovação.">Desligar autonomia</button>
+  {% else %}
+  <h2>🔒 Chave geral: DESLIGADA</h2>
+  <p>Tudo que sai para fora (enviar, publicar) espera a sua aprovação, mesmo que exista liberação cadastrada. É assim que deve ficar até você confiar nos agentes; use o histórico de confiança abaixo para decidir.</p>
+  <form hx-post="/autonomia/chave" class="acoes">
+    <input type="hidden" name="ligar" value="1">
+    <label class="chave"><input type="checkbox" name="confirmo" value="1"> Entendo que, com a chave ligada, os itens cobertos pelas liberações ativas saem sem a minha aprovação.</label>
+    <button class="secundario">Ligar autonomia</button>
+  </form>
+  {% endif %}
+</section>
+
+<h2>Liberações</h2>
+<p class="dica">Uma liberação vale para <b>uma empresa e uma categoria exata</b>. Mesmo liberado, o item só sai sozinho se passou pela revisão final do Guardião (GUA), se passa nas mesmas conferências da aprovação manual e se o limite diário não foi atingido. Revogar devolve para a sua aprovação o que ainda não saiu.</p>
+<table class="tabela">
+  <tr><th>#</th><th>Empresa</th><th>Categoria</th><th>Sua instrução</th><th>Limite/dia</th><th>Situação</th><th></th></tr>
+  {% for l in liberacoes %}
+  <tr class="{{ '' if l.ativa else 'apagado' }}">
+    <td>{{ l.id }}</td><td>{{ mapa[l.empresa_id].nome|curto if mapa.get(l.empresa_id) else '?' }}</td>
+    <td>{{ categorias.get(l.categoria, l.categoria) }}</td><td>“{{ l.texto_ordem }}”<br><span class="dica">{{ l.criado_em|data('%d/%m/%Y %H:%M') }}</span></td>
+    <td>{{ l.limite_por_dia }}{% if l.ativa %} <span class="dica">(hoje: {{ usos.get(l.id, 0) }})</span>{% endif %}</td>
+    <td>{% if l.ativa %}{{ '🟠 valendo' if ligada else '⚪ ativa, mas a chave geral está desligada' }}{% else %}revogada {{ l.revogado_em|data }}{% endif %}</td>
+    <td>{% if l.ativa %}<button class="perigo pequeno" hx-post="/autonomia/{{ l.id }}/revogar" hx-confirm="Revogar a liberação #{{ l.id }}?">Revogar</button>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="7" class="vazio">Nenhuma liberação. Tudo passa por você.</td></tr>{% endfor %}
+</table>
+
+<details class="caixa nova-liberacao" {{ 'open' if not liberacoes and empresas }}>
+  <summary><b>Nova liberação</b></summary>
+  <form hx-post="/autonomia/liberar">
+    <div class="duas-colunas">
+      <label>Empresa <select name="empresa" required>{% for e in empresas %}<option value="{{ e.slug }}">{{ e.nome|curto }}</option>{% endfor %}</select></label>
+      <label>Categoria <select name="categoria" required>{% for k, v in categorias.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+    </div>
+    <label>Sua instrução (fica registrada como a ordem que concedeu)
+      <input name="texto" required minlength="10" placeholder="Ex.: Pode publicar no Instagram da padaria os posts que o GUA aprovar, até 2 por dia."></label>
+    <label>Máximo por dia <input name="limite_por_dia" type="number" min="1" max="50" value="3" style="max-width: 8rem"></label>
+    <label class="chave"><input type="checkbox" name="confirmo" value="1"> Entendo que itens desta empresa e categoria vão sair sem passar por mim (quando a chave geral estiver ligada).</label>
+    <button>Criar liberação</button>
+  </form>
+  <p class="dica">Nunca podem ser liberados: gasto com anúncio, excluir ou mesclar no CRM, marcar negócio como perdido, mudar playbook e mudar a memória dos agentes.</p>
+</details>
+
+<h2>Histórico de confiança <small>suas últimas decisões por empresa e categoria</small></h2>
+<p class="dica">Quanto do que os agentes propuseram você aprovou <b>sem editar</b>. Sugestão: só libere uma categoria depois de pelo menos {{ minimo }} decisões com {{ (taxa_minima * 100)|round|int }}% ou mais aprovadas sem edição.</p>
+<table class="tabela">
+  <tr><th>Empresa</th><th>Categoria</th><th>Decisões</th><th>Sem edição</th><th>Editadas</th><th>Rejeitadas</th><th></th></tr>
+  {% for c in confianca %}
+  <tr><td>{{ c.empresa.nome|curto }}</td><td>{{ categorias.get(c.categoria, c.categoria) }}</td><td>{{ c.total }}</td>
+    <td><div class="barra"><div style="width: {{ (c.taxa * 100)|round(1) }}%"></div></div> {{ (c.taxa * 100)|round|int }}%</td>
+    <td>{{ c.editadas }}</td><td>{{ c.rejeitadas }}</td>
+    <td>{% if c.pronta(minimo, taxa_minima) %}🟢 pronta para liberar, se você quiser{% elif c.total < minimo %}<span class="dica">poucas decisões ainda</span>{% else %}<span class="dica">ainda corrige bastante</span>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="7" class="vazio">Ainda não há decisões suas em categorias liberáveis.</td></tr>{% endfor %}
+</table>
+
+{% if automaticas %}
+<h2>Aprovados pela autonomia <small>últimos {{ automaticas|length }}</small></h2>
+<ul class="lista-compacta">{% for a in automaticas %}<li><a href="/aprovacoes?status=todas#ap-{{ a.id }}">#{{ a.id }}</a> · {{ mapa[a.empresa_id].nome|curto if mapa.get(a.empresa_id) }} · {{ categorias.get(a.acao_externa, a.acao_externa) }} · {{ a.decidido_em|data }} · {{ (a.resultado_execucao or {}).get('status', '') }}</li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

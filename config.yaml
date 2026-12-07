@@ -125,6 +125,7 @@ limites:
   max_tarefas_por_ordem: 30
   trabalhadores_por_agente: 1
   orcamento_diario_tokens_por_empresa: 2000000
+  rotinas_tolerancia_atraso_h: 2  # sistema fechado na hora da rotina: passou disso, pula aquela vez
   memoria_max_tokens: 1500
 
 # ---------------------------------------------------------------------------
@@ -142,11 +143,22 @@ ordens_prontas:
 # ---------------------------------------------------------------------------
 # Autonomia: DESLIGADA. Tudo que sai para fora (enviar, publicar, responder, gastar, apagar)
 # passa pela Caixa de Aprovação, mesmo que exista uma liberação registrada.
-# Só ligue quando houver confiança nos agentes (Fase 6 traz as liberações por categoria).
+# Liga e desliga pela tela Autonomia (a escolha da tela vale mais que esta linha). Mesmo ligada, só sai
+# sozinho o que uma liberação cobre: empresa + categoria exata, depois do GUA, até o limite diário.
+# Nunca liberáveis: gasto, excluir/mesclar/perder no CRM, playbook e memória.
 autonomia:
   liberacoes_ativas: false
+  minimo_decisoes: 20   # sugestão da tela: só liberar depois de N decisões suas...
+  taxa_minima: 0.9      # ...com esta fração aprovada sem edição
 
-# Rotinas: todas desligadas por padrão; ligar por empresa (Fase 6).
+# Memória: rejeições e edições viram anotações; a consolidação propõe regras curtas (aprovação).
+memoria:
+  minimo_para_consolidar: 5
+  agente: SUP           # qual configuração de modelo resume as anotações
+
+# Rotinas: todas desligadas por padrão. Ligue por empresa na tela Rotinas (vale mais que este arquivo).
+# cron = minuto hora dia mês dia-da-semana, na hora local desta máquina. Pode trocar o texto da ordem com
+# "ordem: ..." numa rotina. Aqui também dá para ligar: {ligada: true, empresas: [slug]}.
 rotinas:
   revisao_carteira:      {ligada: false, cron: "0 8 * * *",        empresas: []}
   novos_leads:           {ligada: false, cron: "*/30 8-18 * * 1-5", empresas: []}
@@ -155,3 +167,4 @@ rotinas:
   higiene_crm:           {ligada: false, cron: "0 18 * * *",       empresas: []}
   relatorio_semanal:     {ligada: false, cron: "0 17 * * 5",       empresas: []}
   radar_mensal:          {ligada: false, cron: "0 9 1 * *",        empresas: []}
+  consolidar_memoria:    {ligada: false, cron: "0 19 * * 0",       empresas: []}

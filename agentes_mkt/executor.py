@@ -20,6 +20,7 @@ from .conhecimento import Conhecimento
 from .ferramentas import Contexto, executar, ferramentas_do_agente
 from .llm import ErroLLM, Fabrica, Resposta, resultado_ferramenta
 from .modelos import Empresa, Entrega, LogExecucao, Memoria, Tarefa, agora
+from .memoria import PRIORIDADE_ORIGEM
 from .prompt import MemoriaItem, envolver_dado_externo, montar_prompt
 
 STATUS_COM_ENTREGA = ("aguardando_revisao", "concluida", "aguardando_aprovacao")
@@ -109,7 +110,7 @@ class Executor:
         itens = []
         for m in s.scalars(q):
             escopo = ("empresa" if m.empresa_id else "global") if m.agente is None else ("empresa+agente" if m.empresa_id else "agente")
-            itens.append(MemoriaItem(m.chave, m.conteudo, escopo))
+            itens.append(MemoriaItem(m.chave, m.conteudo, escopo, PRIORIDADE_ORIGEM.get(m.origem, 2)))
         return itens
 
     def _entrega_resumida(self, t: Tarefa) -> dict[str, Any]:

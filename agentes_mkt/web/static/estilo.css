@@ -167,3 +167,24 @@ label.inline { display: inline; }
 .grupo-conexao[open] summary { margin-bottom: .4rem; }
 .arquivo-pdf { display: inline-block; padding: .4rem .7rem; border: 1px solid var(--linha); border-radius: 8px; background: var(--papel); text-decoration: none; }
 .icone-pdf { display: grid; place-items: center; height: 120px; background: var(--primaria-clara); border-radius: 8px; color: var(--primaria); font-weight: 600; }
+
+/* ---- Fase 6: rotinas, autonomia, memória ---- */
+button.pequeno { padding: .25rem .6rem; font-size: .85rem; }
+button:disabled { opacity: .5; cursor: not-allowed; filter: none; }
+.lista-compacta { margin: .4rem 0 0; padding-left: 1.2rem; font-size: .9rem; }
+label.chave { display: inline-flex; gap: .45rem; align-items: center; margin: .3rem 0; color: var(--tinta); }
+.tabela.rotinas tr.ligada td:first-child { border-left: 4px solid #3f9b63; }
+.tabela.rotinas input[name=cron] { font-family: ui-monospace, Consolas, monospace; font-size: .85rem; }
+.tabela tr.apagado td { color: var(--suave); }
+.chave-geral { border-left: 5px solid var(--primaria); margin-bottom: 1rem; }
+.chave-geral.ligada { border-left-color: #e8913a; background: #fff8ef; }
+.chave-geral h2 { margin-top: .2rem; }
+.duas-colunas { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
+.nova-liberacao, details.caixa { margin: 1rem 0; }
+details.ajuda { margin-top: 1rem; }
+.nota { background: var(--papel); border: 1px solid var(--linha); border-radius: var(--raio); padding: .6rem .8rem; margin: .5rem 0; }
+.nota textarea { font-size: .9rem; margin-top: .3rem; }
+.nota .acoes { margin: .3rem 0 0; }
+.etiqueta.auto { background: #fdebd6; color: #8a4b0c; font-weight: normal; }
+div.fiel.md { background: #fbfaf7; border: 1px dashed var(--linha); border-radius: 6px; padding: .6rem .9rem; }
+@media (max-width: 800px) { .duas-colunas { grid-template-columns: 1fr; } }

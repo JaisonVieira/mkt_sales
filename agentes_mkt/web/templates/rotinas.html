@@ -1,0 +1,57 @@
+{% extends "base.html" %}{% block titulo %}Rotinas{% endblock %}
+{% block conteudo %}
+<h1>Rotinas <small>tarefas que os agentes fazem sozinhos, no horário</small></h1>
+{% if msg == 'rodando' %}<div class="aviso ok">Rodando agora. A ordem aparece no Chat em alguns segundos; o que precisar de você vai para a Caixa de Aprovação. Recarregue esta página para ver o resultado.</div>
+{% elif msg %}<div class="aviso ok">{{ msg }}</div>{% endif %}
+<p class="dica">Cada rotina vira uma ordem para o Supervisor da empresa, igual a uma ordem digitada no Chat. <b>Nada sai para fora sem a sua aprovação</b> (a não ser que você tenha dado uma liberação em Autonomia). Todas começam desligadas. Elas só rodam com o sistema aberto: se estava fechado no horário e passou mais de {{ tolerancia|round|int }} h, aquela vez é pulada.</p>
+{% if not trabalhando %}<div class="aviso">O agendador não está rodando nesta janela (os trabalhadores estão parados). Abra o sistema pelo atalho para as rotinas funcionarem.</div>{% endif %}
+
+{% if ligadas %}
+<div class="caixa"><b>Ligadas agora ({{ ligadas|length }})</b>
+  <ul class="lista-compacta">{% for l in ligadas|sort(attribute='empresa.nome') %}<li><a href="/rotinas?empresa={{ l.empresa.slug }}#r-{{ l.definicao.nome }}">{{ l.empresa.nome|curto }} · {{ l.definicao.rotulo }}</a> — {{ l.descricao_horario }}{% if l.proxima_em %} · próxima {{ l.proxima_em|data }}{% endif %}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+<form class="filtros" method="get" action="/rotinas">
+  <label>Empresa <select name="empresa" onchange="this.form.submit()">
+    {% for e in empresas %}<option value="{{ e.slug }}" {{ 'selected' if e.slug == empresa }}>{{ e.nome|curto }}</option>{% endfor %}
+  </select></label>
+</form>
+
+{% if not linhas %}<p class="vazio">Cadastre uma empresa primeiro.</p>{% endif %}
+<table class="tabela rotinas">
+  <tr><th>Rotina</th><th>Ligada</th><th>Quando</th><th>Última vez</th><th></th></tr>
+  {% for l in linhas %}{% set d = l.definicao %}
+  <tr id="r-{{ d.nome }}" class="{{ 'ligada' if l.ligada }}">
+    <td><b>{{ d.rotulo }}</b><br><span class="dica">{{ d.descricao }}</span></td>
+    <td>
+      <form hx-post="/rotinas/ajustar" id="f-{{ d.nome }}">
+        <input type="hidden" name="nome" value="{{ d.nome }}"><input type="hidden" name="empresa" value="{{ l.empresa.slug }}">
+        <label class="chave"><input type="checkbox" name="ligada" value="1" {{ 'checked' if l.ligada }} onchange="htmx.trigger(this.form, 'submit')"> {{ 'ligada' if l.ligada else 'desligada' }}</label>
+      </form>
+    </td>
+    <td>
+      <input name="cron" form="f-{{ d.nome }}" value="{{ l.cron }}" size="16" aria-label="horário (cron)" title="minuto hora dia mês dia-da-semana">
+      <button form="f-{{ d.nome }}" class="secundario pequeno">salvar</button>
+      <div class="dica">{{ l.descricao_horario }}{% if l.ligada and l.proxima_em %} · próxima <b>{{ l.proxima_em|data }}</b>{% endif %}</div>
+    </td>
+    <td class="dica">{% if l.ultima_em %}{{ l.ultima_em|data }}{% endif %}
+      {% if l.ultimo_resultado %}<br>{{ l.ultimo_resultado }}{% endif %}
+      {% if l.ultima_tarefa_id %}<br><a href="/tarefas/{{ l.ultima_tarefa_id }}">ver T-{{ l.ultima_tarefa_id }}</a>{% endif %}
+      {% if not l.ultima_em and not l.ultimo_resultado %}—{% endif %}</td>
+    <td><button class="secundario pequeno" hx-post="/rotinas/rodar" hx-vals='{"nome": "{{ d.nome }}", "empresa": "{{ l.empresa.slug }}"}'
+                hx-confirm="Rodar '{{ d.rotulo }}' agora para {{ l.empresa.nome|curto }}? Usa IA (custo) e o resultado vai para a Caixa de Aprovação.">Rodar agora</button></td>
+  </tr>
+  {% endfor %}
+</table>
+<details class="ajuda"><summary>Como escrever o horário</summary>
+<p class="dica">São 5 campos separados por espaço: <code>minuto hora dia mês dia-da-semana</code> (0 = domingo, 1 = segunda … 6 = sábado). <code>*</code> = qualquer um.</p>
+<ul class="dica">
+  <li><code>0 8 * * *</code> — todo dia às 8h</li>
+  <li><code>30 7 * * 1-5</code> — de segunda a sexta às 7h30</li>
+  <li><code>0 9 * * 2</code> — toda terça às 9h</li>
+  <li><code>*/30 8-18 * * 1-5</code> — a cada 30 min, das 8h às 18h30, de segunda a sexta</li>
+  <li><code>0 9 1 * *</code> — todo dia 1 do mês às 9h</li>
+</ul>
+</details>
+{% endblock %}

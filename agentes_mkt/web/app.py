@@ -1,7 +1,7 @@
 """Interface web local (FastAPI + HTMX, sem build de front-end).
 
-Telas: Chat com o Supervisor, Caixa de Aprovação, Quadro de tarefas, Biblioteca de entregas, Empresas
-(edição dos perfis), Custos e Sistema.
+Telas: Chat com o Supervisor, Caixa de Aprovação, Quadro de tarefas, Carteira, Biblioteca de entregas,
+Empresas (edição dos perfis), Rotinas, Autonomia, Memória, Custos e Sistema.
 
 Segurança da interface local:
 - só responde a Host localhost/127.0.0.1 (barra "DNS rebinding");
@@ -34,7 +34,7 @@ from markdown_it import MarkdownIt
 from markupsafe import Markup
 from sqlalchemy import func, or_, select
 
-from .. import aprovacao as cx, arte
+from .. import agendador, aprovacao as cx, arte
 from .. import perfis
 from ..ciclo import FINAIS
 from ..config import Config
@@ -146,7 +146,8 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
     tpl.env.filters["data"] = data_local
     tpl.env.filters["curto"] = lambda nome: re.split(r"\s+[–—-]\s+", str(nome or ""))[0][:40]
     tpl.env.filters["json"] = lambda v: json.dumps(v, ensure_ascii=False, indent=2)
-    tpl.env.globals.update(STATUS=STATUS_ROTULO, token=estado.token, ROTULOS=cx._ROTULOS, CAMPOS_HORARIO=CAMPOS_HORARIO, CAMPOS_IMAGEM=CAMPOS_IMAGEM)
+    tpl.env.globals.update(STATUS=STATUS_ROTULO, token=estado.token, ROTULOS=cx._ROTULOS, CAMPOS_HORARIO=CAMPOS_HORARIO, CAMPOS_IMAGEM=CAMPOS_IMAGEM,
+                           ROTINAS={n: d.rotulo for n, d in agendador.definicoes(config).items()})
 
     def url_arquivo(caminho: Any) -> str:
         """Caminho de anexo (relativo à pasta de dados ou absoluto dentro dela) → URL servida."""
@@ -490,6 +491,13 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             antes = atual.texto if atual else ""
             diff = "\n".join(difflib.unified_diff(antes.splitlines(), str(p.get("conteudo") or "").splitlines(),
                                                   "atual", "proposto", lineterm="", n=2)) if antes else None
+        if a.acao_externa == "consolidar_memoria" and a.status == "pendente":
+            with sessao() as s2:
+                atual_m = s2.scalars(select(Memoria).where(Memoria.empresa_id == a.empresa_id, Memoria.agente.is_(None),
+                                                           Memoria.chave == cx.CHAVE_REGRAS)).first()
+            if atual_m is not None:
+                diff = "\n".join(difflib.unified_diff(atual_m.conteudo.splitlines(), str(p.get("conteudo") or "").splitlines(),
+                                                      "atual", "proposto", lineterm="", n=1))
         url_imagem = [u for u in map(url_arquivo, imagens) if u]
         return {"a": a, "p": p, "corpo": corpo, "horario": horario, "imagens": url_imagem, "diff": diff,
                 "empresa": empresas.get(a.empresa_id), "campos": cx.campos_editaveis(a)}
@@ -902,6 +910,201 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             "dias": dias, "total": total, "por_empresa": [(mapa.get(e), c or 0, t or 0, n, tokens_hoje.get(e, 0)) for e, c, t, n in por_empresa],
             "por_agente": por_agente, "por_dia": por_dia, "maximo_dia": maximo_dia, "orcamento": orcamento})
 
+    # ---- rotinas ---------------------------------------------------------------
+    def ir(caminho: str, ancora: str = "", **params: Any) -> Response:
+        """HX-Redirect com a query codificada (mensagens com acento, espaço e #)."""
+        from urllib.parse import urlencode
+
+        q = urlencode({k: v for k, v in params.items() if v not in (None, "")})
+        return Response(headers={"HX-Redirect": caminho + (f"?{q}" if q else "") + (f"#{ancora}" if ancora else "")})
+
+    def em_segundo_plano(fn, *args) -> None:
+        threading.Thread(target=fn, args=args, daemon=True, name="manual").start()
+
+    @app.get("/rotinas", response_class=HTMLResponse)
+    def rotinas(request: Request, empresa: str = "", msg: str = ""):
+        from .. import agendador
+
+        linhas = agendador.estado(config, orq.sessoes)
+        with sessao() as s:
+            emps = empresas_ativas(s)
+        alvo = empresa or (emps[0].slug if emps else "")
+        return pagina(request, "rotinas.html", {
+            "linhas": [l for l in linhas if l.empresa.slug == alvo], "empresas": emps, "empresa": alvo, "msg": msg,
+            "ligadas": [l for l in linhas if l.ligada], "tolerancia": agendador.tolerancia_h(config),
+            "trabalhando": any(th.name == "agendador" and th.is_alive() for th in orq._threads)})
+
+    @app.post("/rotinas/ajustar", dependencies=protegido)
+    async def rotinas_ajustar(request: Request):
+        from .. import agendador
+
+        form = await request.form()
+        nome, slug = str(form.get("nome") or ""), str(form.get("empresa") or "")
+        try:
+            agendador.ajustar(config, orq.sessoes, nome, slug, ligada=form.get("ligada") == "1",
+                              cron=str(form.get("cron") or "") or None)
+        except agendador.ErroRotina as e:
+            return erro(request, str(e))
+        return ir("/rotinas", f"r-{nome}", empresa=slug)
+
+    @app.post("/rotinas/rodar", dependencies=protegido)
+    async def rotinas_rodar(request: Request):
+        from .. import agendador
+
+        form = await request.form()
+        nome, slug = str(form.get("nome") or ""), str(form.get("empresa") or "")
+        if nome not in agendador.PADRAO:
+            return erro(request, "Rotina desconhecida.")
+        em_segundo_plano(lambda: agendador.executar(orq, nome, slug, manual=True))
+        return ir("/rotinas", f"r-{nome}", empresa=slug, msg="rodando")
+
+    # ---- autonomia ---------------------------------------------------------------
+    @app.get("/autonomia", response_class=HTMLResponse)
+    def autonomia_tela(request: Request, msg: str = ""):
+        from .. import autonomia as au
+        from ..modelos import Liberacao
+
+        o = au.opcoes(config)
+        with sessao() as s:
+            emps = empresas_ativas(s)
+            mapa = mapa_empresas(s)
+            libs = s.scalars(select(Liberacao).order_by(Liberacao.ativa.desc(), Liberacao.id.desc()).limit(100)).all()
+            usos = {l.id: au.usadas_hoje(s, l) for l in libs if l.ativa}
+            auto = s.scalars(select(Aprovacao).where(Aprovacao.aprovado_por.is_not(None))
+                             .order_by(Aprovacao.id.desc()).limit(20)).all()
+        return pagina(request, "autonomia.html", {
+            "ligada": cx.autonomia_ligada(config, orq.sessoes), "liberacoes": libs, "usos": usos, "mapa": mapa,
+            "empresas": emps, "categorias": au.CATEGORIAS_LIBERAVEIS, "nunca": au.NUNCA_LIBERAVEIS,
+            "confianca": au.confianca(orq.sessoes), "minimo": o["minimo_decisoes"], "taxa_minima": o["taxa_minima"],
+            "automaticas": auto, "msg": msg})
+
+    @app.post("/autonomia/chave", dependencies=protegido)
+    async def autonomia_chave(request: Request):
+        from .. import autonomia as au
+
+        form = await request.form()
+        ligar = form.get("ligar") == "1"
+        if ligar and form.get("confirmo") != "1":
+            return erro(request, "Marque a confirmação para ligar a autonomia.")
+        n = au.ligar_chave_geral(orq.sessoes, ligar)
+        msg = "ligada" if ligar else (f"desligada; {n} item(ns) voltaram para a sua aprovação" if n else "desligada")
+        return ir("/autonomia", msg=f"Autonomia {msg}.")
+
+    @app.post("/autonomia/liberar", dependencies=protegido)
+    async def autonomia_liberar(request: Request):
+        from .. import autonomia as au
+
+        form = await request.form()
+        if form.get("confirmo") != "1":
+            return erro(request, "Marque a confirmação: itens desta categoria vão sair sem passar por você.")
+        with sessao() as s:
+            eid = id_empresa(s, str(form.get("empresa") or ""))
+        if not eid or eid < 0:
+            return erro(request, "Escolha a empresa.")
+        limite = str(form.get("limite_por_dia") or "3")
+        try:
+            lid = au.conceder(orq.sessoes, eid, str(form.get("categoria") or ""), str(form.get("texto") or ""),
+                              int(limite) if limite.isdigit() else 0)
+        except au.ErroAutonomia as e:
+            return erro(request, str(e))
+        return ir("/autonomia", msg=f"Liberação #{lid} criada.")
+
+    @app.post("/autonomia/{lid}/revogar", dependencies=protegido)
+    def autonomia_revogar(lid: int):
+        from .. import autonomia as au
+
+        try:
+            n = au.revogar(orq.sessoes, lid)
+        except au.ErroAutonomia as e:
+            raise HTTPException(404, str(e)) from e
+        extra = f"; {n} item(ns) voltaram para a sua aprovação" if n else ""
+        return ir("/autonomia", msg=f"Liberação #{lid} revogada{extra}.")
+
+    # ---- memória -------------------------------------------------------------------
+    @app.get("/memoria", response_class=HTMLResponse)
+    def memoria_tela(request: Request, empresa: str = "", origem: str = "", msg: str = ""):
+        from .. import memoria as mem
+
+        with sessao() as s:
+            emps = empresas_ativas(s)
+            alvo = empresa or (emps[0].slug if emps else "global")
+            q = select(Memoria)
+            eid = None if alvo == "global" else id_empresa(s, alvo)
+            q = q.where(Memoria.empresa_id.is_(None) if eid is None else Memoria.empresa_id == eid)
+            if origem == "agentes":
+                q = q.where(Memoria.origem.like("agente:%"))
+            elif origem:
+                q = q.where(Memoria.origem == origem)
+            itens = s.scalars(q.order_by(Memoria.atualizado_em.desc()).limit(300)).all()
+            regras = next((m for m in itens if m.chave == cx.CHAVE_REGRAS and m.agente is None), None)
+            notas, _ = mem.candidatas(s, eid) if eid else ([], None)
+            pendente = s.scalars(select(Aprovacao).where(Aprovacao.empresa_id == eid, Aprovacao.status == "pendente",
+                                                         Aprovacao.acao_externa == "consolidar_memoria")).first() if eid else None
+        return pagina(request, "memoria.html", {
+            "empresas": emps, "empresa": alvo, "origem": origem, "itens": [m for m in itens if m is not regras],
+            "regras": regras, "rotulo": mem.rotulo_origem, "msg": msg, "a_consolidar": len(notas), "pendente": pendente,
+            "minimo": mem.opcoes(config)["minimo_para_consolidar"], "agentes": config.codigos_agentes()})
+
+    def _memoria_da_tela(s, mid: int, slug: str) -> Memoria:
+        m = s.get(Memoria, mid)
+        eid = None if slug == "global" else id_empresa(s, slug)
+        if m is None or m.empresa_id != eid:  # só mexe na memória da empresa mostrada na tela
+            raise HTTPException(404, "Memória não encontrada nesta empresa.")
+        return m
+
+    @app.post("/memoria/nova", dependencies=protegido)
+    async def memoria_nova(request: Request):
+        form = await request.form()
+        slug = str(form.get("empresa") or "")
+        conteudo = str(form.get("conteudo") or "").strip()
+        agente = str(form.get("agente") or "") or None
+        if not conteudo:
+            return erro(request, "Escreva a nota.")
+        if agente and agente not in config.codigos_agentes():
+            return erro(request, "Agente desconhecido.")
+        with orq.sessoes.begin() as s:
+            eid = None if slug == "global" else id_empresa(s, slug)
+            if eid == -1:
+                return erro(request, "Empresa não encontrada.")
+            chave = str(form.get("chave") or "").strip() or "nota-do-jaison"
+            s.add(Memoria(empresa_id=eid, agente=agente, chave=chave[:200], conteudo=conteudo[:4000], origem="manual"))
+        return ir("/memoria", empresa=slug, msg="Nota salva.")
+
+    @app.post("/memoria/{mid}/editar", dependencies=protegido)
+    async def memoria_editar(request: Request, mid: int):
+        form = await request.form()
+        slug = str(form.get("empresa") or "")
+        conteudo = str(form.get("conteudo") or "").strip()
+        if not conteudo:
+            return erro(request, "Para tirar a nota, use Apagar.")
+        with orq.sessoes.begin() as s:
+            m = _memoria_da_tela(s, mid, slug)
+            if conteudo != m.conteudo:
+                m.conteudo = conteudo[:4000]
+                if m.chave != cx.CHAVE_REGRAS:
+                    m.origem = "manual"  # passou a ser texto seu: não é resumido nem apagado pela consolidação
+        return ir("/memoria", empresa=slug, msg="Nota atualizada.")
+
+    @app.post("/memoria/{mid}/apagar", dependencies=protegido)
+    async def memoria_apagar_tela(request: Request, mid: int):
+        form = await request.form()
+        with orq.sessoes.begin() as s:
+            s.delete(_memoria_da_tela(s, mid, str(form.get("empresa") or "")))
+        return Response("")
+
+    @app.post("/memoria/consolidar", dependencies=protegido)
+    async def memoria_consolidar(request: Request):
+        from .. import memoria as mem
+
+        form = await request.form()
+        slug = str(form.get("empresa") or "")
+        with sessao() as s:
+            eid = id_empresa(s, slug)
+        if not eid or eid < 0:
+            return erro(request, "Escolha uma empresa.")
+        em_segundo_plano(lambda: mem.consolidar(config, orq.sessoes, orq.executor.fabrica, eid, forcar=True))
+        return ir("/memoria", empresa=slug, msg="consolidando")
+
     # ---- sistema -------------------------------------------------------------
     @app.get("/sistema", response_class=HTMLResponse)
     def sistema(request: Request, chave: int = 0):
@@ -914,7 +1117,9 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             "chave_anthropic": bool(os.environ.get("ANTHROPIC_API_KEY", "").strip()), "chave_salva": chave,
             "chave_imagens": bool(os.environ.get("OPENAI_API_KEY", "").strip()),
             "provedor_imagem": str((config.dados.get("artes") or {}).get("provedor_imagem", "nenhum")),
-            "autonomia": cx.autonomia_ligada(config),
+            "autonomia": cx.autonomia_ligada(config, orq.sessoes),
+            "rotinas_ligadas": [l for l in agendador.estado(config, orq.sessoes) if l.ligada],
+            "proximas": agendador.resumo_proximas(config, orq.sessoes),
             "pode_desligar": estado.servidor is not None})
 
     @app.post("/sistema/chave", dependencies=protegido)
@@ -947,9 +1152,5 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             return erro(request, str(exc.detail or "Erro"))
         return HTMLResponse(f"<h1>{exc.status_code}</h1><p>{Markup.escape(str(exc.detail))}</p><p><a href='/'>Voltar</a></p>",
                             status_code=exc.status_code)
-
-    @app.get("/favicon.ico")
-    def favicon():
-        return Response(status_code=204)
 
     return app

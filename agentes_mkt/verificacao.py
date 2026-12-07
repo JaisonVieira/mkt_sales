@@ -273,6 +273,32 @@ def verificar(config: Config, rede: bool = False) -> Relatorio:
                 r.add(OK, S, f"empresas {chave}: {', '.join(slugs)}")
     except Exception as e:  # noqa: BLE001 — mostrar qualquer falha de banco de forma legível
         r.add(ERRO, S, f"falha ao abrir/criar o banco: {e}")
+        fabrica = None
+
+    # --- Rotinas e autonomia ---------------------------------------------------
+    S = "Rotinas e autonomia"
+    from . import agendador
+    from .aprovacao import autonomia_ligada
+
+    for nome, d in agendador.definicoes(c).items():
+        try:
+            agendador.Cron(d.cron)
+        except agendador.ErroRotina as e:
+            r.add(ERRO, S, f"rotinas.{nome}.cron inválido: {e}")
+    if fabrica is not None:
+        ligadas = [l for l in agendador.estado(c, fabrica) if l.ligada]
+        r.add(OK, S, f"{len(ligadas)} rotina(s) ligada(s)" + (": " + ", ".join(f"{l.definicao.rotulo} ({l.empresa.slug})" for l in ligadas[:8]) if ligadas else
+                                                             " (todas desligadas; ligue na tela Rotinas)"))
+        ligada = autonomia_ligada(c, fabrica)
+        from sqlalchemy import func, select
+
+        from .modelos import Liberacao
+
+        with fabrica() as s:
+            n = s.scalar(select(func.count(Liberacao.id)).where(Liberacao.ativa.is_(True))) or 0
+        r.add(AVISO if ligada and n else OK, S,
+              f"autonomia {'LIGADA' if ligada else 'desligada'}; {n} liberação(ões) ativa(s)"
+              + (": esses itens saem sem a sua aprovação" if ligada and n else ""))
 
     return r
 

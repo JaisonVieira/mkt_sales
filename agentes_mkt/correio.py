@@ -151,6 +151,23 @@ class Caixa:
                                    "message_id": str(m.get("Message-ID") or ""), "texto": texto_da_mensagem(m)[:3000]})
         return list(conversas.values())[-limite:]
 
+    def recebidas_desde(self, desde: datetime, limite: int = 20) -> list[dict[str, str]]:
+        """Mensagens que chegaram na caixa de entrada depois de `desde` (sem as enviadas pela própria conta)."""
+        dia = desde.astimezone().strftime("%d-%b-%Y")
+        saida = []
+        for m in self._buscar("INBOX", ["SINCE", dia], 100):
+            try:
+                d = email.utils.parsedate_to_datetime(str(m.get("Date")))
+            except (TypeError, ValueError):
+                d = None
+            if d is not None and d.tzinfo is None:
+                d = d.astimezone()
+            de = str(m.get("From") or "")
+            if d is None or d <= desde or self.conta.usuario.lower() in de.lower():
+                continue
+            saida.append({"de": de, "assunto": str(m.get("Subject") or "(sem assunto)"), "data": d.astimezone().strftime("%d/%m %H:%M")})
+        return saida[-limite:]
+
     def gravar_rascunho(self, msg: EmailMessage) -> str:
         pasta = self._pasta_especial("\\Drafts", PASTAS_RASCUNHO)
         if not pasta:

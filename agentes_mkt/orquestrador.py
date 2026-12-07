@@ -35,7 +35,7 @@ class Orquestrador:
         self._trava_fila = threading.Lock()
 
     # ---- ordens -------------------------------------------------------------
-    def nova_ordem(self, texto: str, empresa: str | None = None) -> list[int]:
+    def nova_ordem(self, texto: str, empresa: str | None = None, criado_por: str = "usuario") -> list[int]:
         """Cria a(s) tarefa(s)-raiz do Supervisor. empresa: slug, 'todas' (uma ordem por empresa) ou None."""
         self.conhecimento.garantir_atual()
         sincronizar_empresas(self.sessoes, self.conhecimento)
@@ -55,7 +55,7 @@ class Orquestrador:
             for e in alvos:
                 t = Tarefa(empresa_id=e.id if e else None, agente="SUP", titulo=texto.strip().splitlines()[0][:120],
                            instrucao=texto.strip(), contexto_json={"fase": "planejamento"}, status="pendente",
-                           prioridade=2, criado_por="usuario")
+                           prioridade=2 if criado_por == "usuario" else 3, criado_por=criado_por)
                 s.add(t)
                 s.flush()
                 ids.append(t.id)
@@ -129,6 +129,21 @@ class Orquestrador:
                     log.exception("erro ao publicar agendados")
             self._parar.wait(self.intervalo_s)
 
+    def rodar_rotinas(self):
+        """Rotinas ligadas cuja hora chegou viram ordens do Supervisor (ver agendador.py)."""
+        from .agendador import rodar_vencidas
+
+        return rodar_vencidas(self)
+
+    def _agendador(self) -> None:
+        """Thread própria: conferir CRM/e-mail e consolidar memória não pode travar a fila."""
+        while not self._parar.is_set():
+            try:
+                self.rodar_rotinas()
+            except Exception:  # noqa: BLE001
+                log.exception("erro no agendador de rotinas")
+            self._parar.wait(30)
+
     def iniciar(self) -> None:
         if self._threads:
             return
@@ -140,9 +155,10 @@ class Orquestrador:
                 th = threading.Thread(target=self._trabalhador, args=(cod,), name=f"trab-{cod}-{i}", daemon=True)
                 th.start()
                 self._threads.append(th)
-        th = threading.Thread(target=self._coordenador, name="coordenador", daemon=True)
-        th.start()
-        self._threads.append(th)
+        for alvo, nome in ((self._coordenador, "coordenador"), (self._agendador, "agendador")):
+            th = threading.Thread(target=alvo, name=nome, daemon=True)
+            th.start()
+            self._threads.append(th)
 
     def parar(self, espera_s: float = 5) -> None:
         self._parar.set()

@@ -1,7 +1,12 @@
 <div class="ordem" id="ordem-{{ o.raiz.id }}" {% if not o.final %}hx-get="/chat/ordem/{{ o.raiz.id }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
   <div class="msg usuario">
+    {% if o.raiz.criado_por.startswith('rotina:') %}
+    <div class="meta">🕒 Rotina {{ ROTINAS.get(o.raiz.criado_por[7:], o.raiz.criado_por[7:]) }} → {{ o.empresa.nome|curto if o.empresa else "sem empresa" }} · {{ o.raiz.criado_em|data }}</div>
+    <details><summary>{{ o.raiz.titulo }}</summary><div class="texto-simples">{{ o.raiz.instrucao }}</div></details>
+    {% else %}
     <div class="meta">Você → {{ o.empresa.nome|curto if o.empresa else "sem empresa" }} · {{ o.raiz.criado_em|data }}</div>
     <div class="texto-simples">{{ o.raiz.instrucao }}</div>
+    {% endif %}
   </div>
   <div class="msg supervisor">
     <div class="meta">Supervisor · <a href="/tarefas/{{ o.raiz.id }}">T-{{ o.raiz.id }}</a> · {{ STATUS[o.raiz.status][0] }} {{ STATUS[o.raiz.status][1] }}{% if o.custo %} · US$ {{ '%.4f'|format(o.custo) }}{% endif %}</div>

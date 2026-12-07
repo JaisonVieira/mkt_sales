@@ -212,6 +212,51 @@ Tudo de uma empresa fica em `<pasta de dados>/arte/<empresa>/`: `fotos/` (banco 
   versão, ajuste `linkedin_versao` (AAAAMM) no `config.local.yaml`.
 - Automatizar o WhatsApp Web é proibido: só a API oficial.
 
+## Rotinas, memória e autonomia (Fase 6)
+
+Tudo aqui começa **desligado**. Enquanto você não ligar nada, o sistema só trabalha quando recebe uma ordem
+no Chat, e tudo que sai para fora espera o seu clique na Caixa de Aprovação.
+
+### Rotinas (tela Rotinas)
+Cada rotina, na hora marcada, vira uma ordem para o Supervisor de **uma** empresa (aparece no Chat com 🕒).
+Ligue por empresa, ajuste o horário (cron: `minuto hora dia mês dia-da-semana`, hora local) ou use
+"Rodar agora" para testar.
+
+| Rotina | Padrão | O que faz |
+|---|---|---|
+| Revisão de carteira | todo dia 8h | CRM classifica 🟢🟡🟠🔴; NUT/ESP preparam follow-ups e reaquecimentos |
+| Novos contatos | a cada 30 min, 8h–18h30, seg–sex | Confere CRM e e-mail **sem gastar IA**; só cria ordem se chegou algo novo |
+| Plano semanal de conteúdo | segunda 8h | EST → RED → ART → GUA: posts da semana com horário |
+| Lote de prospecção | terça 9h | PES → SDR → ESP → ART → GUA, só se o playbook indicar prospecção ativa |
+| Higiene do CRM | todo dia 18h | Corrige o permitido; exclusão, mescla e perda vão para aprovação |
+| Relatório semanal | sexta 17h | ANA compara com a semana anterior |
+| Radar mensal | dia 1, 9h | PES olha concorrentes; GUA confere a regulação do playbook |
+| Consolidar aprendizados | domingo 19h | Resume rejeições e edições em regras (para aprovação) |
+
+As rotinas só rodam com o sistema aberto. Se ele estava fechado na hora e passou mais de 2 h
+(`limites.rotinas_tolerancia_atraso_h`), aquela vez é pulada e fica anotada. Uma rotina não começa de novo
+enquanto a execução anterior não terminou.
+
+### Memória (tela Memória)
+- Cada rejeição (com o motivo) e cada edição antes de aprovar viram uma anotação **da empresa do item**.
+- Os agentes leem as anotações da empresa da tarefa (nunca de outra), com prioridade para as **regras
+  aprendidas** e as **suas notas**; o espaço é limitado a ~1.500 tokens.
+- "Consolidar" pede para resumir as anotações em regras curtas. A proposta vai para a Caixa de Aprovação
+  (dá para editar). Ao aprovar, as regras passam a valer e as anotações resumidas são apagadas. Suas notas e
+  as anotações que você editou nunca são apagadas.
+
+### Autonomia (tela Autonomia)
+Duas travas, as duas desligadas:
+1. **Chave geral**: desligada, nada sai sozinho, mesmo com liberação cadastrada.
+2. **Liberação**: uma empresa + uma categoria exata (enviar e-mail, WhatsApp, publicar no Instagram,
+   Facebook, LinkedIn ou site), com a sua instrução registrada e um limite por dia.
+
+Mesmo com as duas, o item só sai sozinho se passou pela revisão final do GUA e pelas mesmas conferências da
+aprovação manual. Ele continua registrado na Caixa como "🤖 aprovado pela liberação #N". **Revogar** (ou
+desligar a chave) devolve para você tudo que ainda não saiu. Gasto, excluir/mesclar/perder no CRM, playbook
+e memória **nunca** podem ser liberados. O "Histórico de confiança" mostra quanto você aprovou sem editar, por
+empresa e categoria, para ajudar a decidir quando liberar.
+
 ## Modelos
 
 Em `config.yaml > agentes`: Opus 5.5 para SUP, ESP, EST e GUA; Haiku 5.5 para o CRM; Sonnet 5.5 para os demais.

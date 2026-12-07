@@ -7,7 +7,8 @@
   <tr><th>Trabalhadores</th><td>{{ '🟢 ' ~ trabalhadores ~ ' rodando' if trabalhadores else '⚪ parados (a fila não anda)' }}</td></tr>
   <tr><th>Chave da Anthropic</th><td>{{ '🟢 configurada' if chave_anthropic else '🔴 não configurada: os agentes não conseguem trabalhar' }}</td></tr>
   <tr><th>Geração de imagens</th><td>{% if provedor_imagem in ('nenhum', '') %}⚪ desligada: o ART compõe as artes com fotos reais e as cores da marca{% else %}{{ provedor_imagem }} · {{ '🟢 chave configurada' if chave_imagens else '🔴 falta a chave abaixo' }}{% endif %}</td></tr>
-  <tr><th>Autonomia dos agentes</th><td>{{ '🟠 liberações ligadas (config.local.yaml)' if autonomia else '🔒 desligada: tudo que sai para fora passa pela sua aprovação' }}</td></tr>
+  <tr><th>Autonomia dos agentes</th><td>{{ '🟠 ligada: as liberações ativas valem' if autonomia else '🔒 desligada: tudo que sai para fora passa pela sua aprovação' }} · <a href="/autonomia">ver</a></td></tr>
+  <tr><th>Rotinas</th><td>{% if rotinas_ligadas %}🟢 {{ rotinas_ligadas|length }} ligada(s){% if proximas %} · próxima: {{ proximas[0].rotina }} ({{ proximas[0].empresa|curto }}) {{ proximas[0].quando|data }}{% endif %}{% else %}⚪ todas desligadas{% endif %} · <a href="/rotinas">ver</a></td></tr>
   <tr><th>Pasta do programa</th><td><code>{{ raiz }}</code></td></tr>
   <tr><th>Pasta de dados</th><td><code>{{ instalacao }}</code> (perfis, banco, chaves; nada disso vai para o GitHub)</td></tr>
 </table>

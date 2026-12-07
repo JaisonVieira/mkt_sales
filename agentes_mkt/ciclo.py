@@ -61,7 +61,19 @@ def _criar_revisoes_gua(s: Session, raiz: Tarefa, faltam: list[Tarefa]) -> list[
 
 
 def finalizar_ordem(sessoes: sessionmaker[Session], config: Config, raiz_id: int, forcar: bool = False) -> str:
-    """Fecha a ordem depois da revisão do SUP: garante o GUA e cria os itens de aprovação."""
+    """Fecha a ordem depois da revisão do SUP: garante o GUA e cria os itens de aprovação.
+    Depois, as liberações de autonomia ativas (se a chave geral estiver ligada) aprovam o que cobrem exatamente."""
+    criadas: list[Aprovacao] = []
+    status = _finalizar(sessoes, config, raiz_id, forcar, criadas)
+    if criadas:
+        from .aprovacao import Ambiente
+        from .autonomia import aplicar
+
+        aplicar(Ambiente(config, sessoes), [a.id for a in criadas])
+    return status
+
+
+def _finalizar(sessoes: sessionmaker[Session], config: Config, raiz_id: int, forcar: bool, criadas: list[Aprovacao]) -> str:
     with sessoes.begin() as s:
         raiz = s.get(Tarefa, raiz_id)
         filhas = s.scalars(select(Tarefa).where(Tarefa.tarefa_pai_id == raiz_id).order_by(Tarefa.id)).all()
@@ -87,11 +99,14 @@ def finalizar_ordem(sessoes: sessionmaker[Session], config: Config, raiz_id: int
             entrega: Entrega = f.entregas[-1]
             for a in acoes:
                 tipo, base = normalizar_acao(str(a.get("tipo"))[:60], a)
-                s.add(Aprovacao(
+                item = Aprovacao(
                     entrega_id=entrega.id, empresa_id=f.empresa_id, acao_externa=tipo, categoria=tipo,
                     payload_json={**base, "tarefa_id": f.id, "agente": f.agente, "ordem_id": raiz_id},
-                ))
+                )
+                s.add(item)
+                criadas.append(item)
             f.status = "aguardando_aprovacao"
+        s.flush()
         raiz.status, raiz.concluido_em = "concluida", agora()
         return raiz.status
 

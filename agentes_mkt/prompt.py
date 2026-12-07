@@ -28,6 +28,7 @@ class MemoriaItem:
     chave: str
     conteudo: str
     escopo: str  # "empresa+agente" | "empresa" | "agente" | "global"
+    prioridade: int = 2  # 0 = regras aprendidas e notas do Jaison; 1 = rejeições/edições; 2 = anotações dos agentes
 
 
 @dataclass
@@ -55,11 +56,12 @@ def _secao(titulo: str, corpo: str) -> str:
 
 
 def selecionar_memorias(memorias: list[MemoriaItem], max_tokens: int) -> list[MemoriaItem]:
-    """Prioriza as mais específicas (empresa+agente) e corta no limite de tokens."""
+    """Prioriza regras aprendidas e decisões do Jaison, depois as mais específicas (empresa+agente);
+    dentro de cada grupo mantém a ordem recebida (mais recentes primeiro) e corta no limite de tokens."""
     ordem = {"empresa+agente": 0, "empresa": 1, "agente": 2, "global": 3}
     restante = max_tokens * CARACTERES_POR_TOKEN
     escolhidas: list[MemoriaItem] = []
-    for m in sorted(memorias, key=lambda x: ordem.get(x.escopo, 9)):
+    for m in sorted(memorias, key=lambda x: (x.prioridade, ordem.get(x.escopo, 9))):
         tamanho = len(m.chave) + len(m.conteudo) + 8
         if tamanho > restante:
             continue

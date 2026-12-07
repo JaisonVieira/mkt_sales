@@ -34,9 +34,36 @@ class ErroAprovacao(Exception):
     pass
 
 
-def autonomia_ligada(config: Config) -> bool:
-    """Liberações de autonomia só valem se ligadas em config (autonomia.liberacoes_ativas). Padrão: desligadas."""
+def autonomia_ligada(config: Config, sessoes: sessionmaker[Session] | None = None) -> bool:
+    """Chave geral das liberações. Padrão: DESLIGADA. A escolha feita na tela Autonomia (tabela ajustes)
+    vale mais que `autonomia.liberacoes_ativas` do config.yaml."""
+    if sessoes is not None:
+        from .modelos import Ajuste
+
+        with sessoes() as s:
+            aj = s.get(Ajuste, "autonomia.liberacoes_ativas")
+            if aj is not None:
+                return bool((aj.valor or {}).get("ligada", False))
     return bool((config.dados.get("autonomia") or {}).get("liberacoes_ativas", False))
+
+
+def devolver_para_pendente(s: Session, a: Aprovacao, mensagem: str) -> None:
+    """Item aprovado por uma liberação que deixou de valer volta para a sua decisão."""
+    a.status, a.decidido_em, a.aprovado_por = "pendente", None, None
+    a.resultado_execucao = {"status": "devolvida", "mensagem": mensagem}
+    a.comentario_usuario = mensagem
+    t = _tarefa_de(s, a)
+    if t is not None and t.status == "concluida":
+        t.status, t.concluido_em = "aguardando_aprovacao", None
+
+
+def _liberacao_ainda_vale(amb: "Ambiente", s: Session, a: Aprovacao) -> bool:
+    from .modelos import Liberacao
+
+    lid = str(a.aprovado_por or "").removeprefix("liberacao:")
+    lib = s.get(Liberacao, int(lid)) if lid.isdigit() else None
+    return bool(lib and lib.ativa and lib.empresa_id == a.empresa_id and lib.categoria == a.categoria
+                and autonomia_ligada(amb.config, amb.sessoes))
 
 
 # --------------------------------------------------------------------------- campos editáveis
@@ -248,8 +275,36 @@ def _exec_canal(amb: Ambiente, a: Aprovacao) -> dict[str, Any]:
     raise ErroAprovacao(f"canal desconhecido: {a.acao_externa}")
 
 
+def _exec_memoria(amb: Ambiente, a: Aprovacao) -> dict[str, Any]:
+    """Grava as regras aprendidas (consolidação aprovada) e apaga as anotações que elas resumem.
+    Só mexe na memória da empresa do item; notas manuais nunca são apagadas."""
+    from sqlalchemy.orm import object_session
+
+    s = object_session(a)
+    p = a.payload_json or {}
+    conteudo = str(p.get("conteudo") or "").strip()
+    if not conteudo:
+        raise ErroAprovacao("conteúdo vazio")
+    atual = s.scalars(select(Memoria).where(Memoria.empresa_id == a.empresa_id, Memoria.agente.is_(None),
+                                            Memoria.chave == CHAVE_REGRAS)).first()
+    if atual is None:
+        s.add(Memoria(empresa_id=a.empresa_id, agente=None, chave=CHAVE_REGRAS, conteudo=conteudo[:4000], origem="consolidacao"))
+    else:
+        atual.conteudo, atual.origem = conteudo[:4000], "consolidacao"
+    apagadas = 0
+    for mid in p.get("substitui") or []:
+        m = s.get(Memoria, int(mid)) if str(mid).isdigit() else None
+        if m is not None and m.empresa_id == a.empresa_id and m.chave != CHAVE_REGRAS and m.origem != "manual":
+            s.delete(m)
+            apagadas += 1
+    return {"status": "executada", "mensagem": f"Regras aprendidas atualizadas; {apagadas} anotações antigas resumidas nelas."}
+
+
+CHAVE_REGRAS = "regras-aprendidas"
+
 EXECUTORES: dict[str, Callable[[Ambiente, Aprovacao], dict[str, Any]]] = {
     "atualizar_playbook": _exec_playbook,
+    "consolidar_memoria": _exec_memoria,
     "enviar_email": _exec_email,
     "crm_marcar_perdido": _exec_crm,
     "crm_excluir": _exec_crm,
@@ -340,6 +395,10 @@ def executar_acao_aprovada(amb: Ambiente, aprovacao_id: int, forcar_agora: bool 
             raise ErroAprovacao(f"item {aprovacao_id} não está aprovado (status: {a.status})")
         if a.executado_em is not None:
             return a.resultado_execucao or {"status": "executada"}
+        if a.aprovado_por and not _liberacao_ainda_vale(amb, s, a):
+            devolver_para_pendente(s, a, "A liberação que aprovou este item foi revogada ou a autonomia foi desligada: "
+                                         "ele precisa da sua aprovação.")
+            return a.resultado_execucao
         executor = EXECUTORES.get(a.acao_externa)
         if executor is None:
             a.resultado_execucao = {"status": "aguardando_canal",
@@ -413,11 +472,12 @@ def aprovar(amb: Ambiente, aprovacao_id: int, edicao: dict[str, str] | None = No
                 dif = diferencas(a.payload_json or {}, novo)
                 a.payload_original, a.payload_json = a.payload_json, novo
                 t = _tarefa_de(s, a)
-                s.add(Memoria(
-                    empresa_id=a.empresa_id, agente=(t.agente if t else None), chave=f"edicao-A{a.id}",
-                    conteudo=(f"O Jaison editou antes de aprovar ({a.acao_externa}). Aprenda o ajuste:\n{dif}"
-                              + (f"\nComentário: {comentario.strip()}" if comentario and comentario.strip() else ""))[:1500],
-                    origem="edicao"))
+                if a.acao_externa != "consolidar_memoria":  # editar as regras propostas já é a regra
+                    s.add(Memoria(
+                        empresa_id=a.empresa_id, agente=(t.agente if t else None), chave=f"edicao-A{a.id}",
+                        conteudo=(f"O Jaison editou antes de aprovar ({a.acao_externa}). Aprenda o ajuste:\n{dif}"
+                                  + (f"\nComentário: {comentario.strip()}" if comentario and comentario.strip() else ""))[:1500],
+                        origem="edicao"))
         validar = VALIDADORES.get(a.acao_externa)
         if validar:
             validar(amb, a)  # ErroAprovacao desfaz a transação: nada fica aprovado
@@ -451,6 +511,8 @@ def rejeitar(amb: Ambiente, aprovacao_id: int, comentario: str) -> None:
             raise ErroAprovacao(f"item {aprovacao_id} já foi decidido ({a.status})")
         a.status, a.decidido_em, a.comentario_usuario = "rejeitada", agora(), comentario
         t = _tarefa_de(s, a)
+        if a.acao_externa == "consolidar_memoria":  # rejeitar o resumo não vira aprendizado sobre conteúdo
+            return
         s.add(Memoria(
             empresa_id=a.empresa_id, agente=(t.agente if t else None), chave=f"rejeicao-A{a.id}",
             conteudo=(f"O Jaison REJEITOU ({a.acao_externa}). Motivo: {comentario}\n"

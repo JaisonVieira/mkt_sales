@@ -1,0 +1,59 @@
+{% extends "base.html" %}{% block titulo %}Memória{% endblock %}
+{% block conteudo %}
+<h1>Memória <small>o que os agentes aprenderam</small></h1>
+{% if msg == 'consolidando' %}<div class="aviso ok">Consolidando… em cerca de um minuto a proposta de regras aparece na <a href="/aprovacoes">Caixa de Aprovação</a>. Nada muda na memória antes do seu OK.</div>
+{% elif msg %}<div class="aviso ok">{{ msg }}</div>{% endif %}
+<p class="dica">Cada rejeição sua (com o motivo) e cada edição antes de aprovar viram uma anotação da empresa. Os agentes leem estas anotações em toda tarefa da empresa (só da empresa da tarefa), com prioridade para as regras aprendidas e as suas notas.</p>
+
+<form class="filtros" method="get" action="/memoria">
+  <label>Empresa <select name="empresa" onchange="this.form.submit()">
+    {% for e in empresas %}<option value="{{ e.slug }}" {{ 'selected' if e.slug == empresa }}>{{ e.nome|curto }}</option>{% endfor %}
+    <option value="global" {{ 'selected' if empresa == 'global' }}>Global (todas as empresas)</option>
+  </select></label>
+  <label>Origem <select name="origem" onchange="this.form.submit()">
+    {% for v, r in [('', 'todas'), ('rejeicao', 'rejeições'), ('edicao', 'edições'), ('agentes', 'anotações dos agentes'), ('manual', 'suas notas')] %}<option value="{{ v }}" {{ 'selected' if v == origem }}>{{ r }}</option>{% endfor %}
+  </select></label>
+</form>
+
+{% if empresa != 'global' %}
+<section class="caixa">
+  <h2>Regras aprendidas</h2>
+  {% if regras %}<div class="md">{{ regras.conteudo|md }}</div><p class="dica">Atualizadas em {{ regras.atualizado_em|data('%d/%m/%Y %H:%M') }}.</p>
+  {% else %}<p class="dica">Ainda não há regras consolidadas para esta empresa.</p>{% endif %}
+  {% if pendente %}<p><a class="botao amarelo" href="/aprovacoes">🟡 Há uma proposta de regras esperando você (#{{ pendente.id }})</a></p>
+  {% else %}
+  <form hx-post="/memoria/consolidar" class="acoes" hx-confirm="Pedir aos agentes para resumir as {{ a_consolidar }} anotações em regras? Usa IA (custo pequeno) e a proposta vai para a sua aprovação.">
+    <input type="hidden" name="empresa" value="{{ empresa }}">
+    <button class="secundario" {{ 'disabled' if not a_consolidar }}>Consolidar {{ a_consolidar }} anotação(ões) em regras</button>
+    <span class="dica">Também pode rodar sozinho toda semana: rotina "Consolidar aprendizados" em Rotinas (a partir de {{ minimo }} anotações).</span>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+<h2>Anotações <small>{{ itens|length }}</small></h2>
+{% for m in itens %}
+<article class="nota" id="mem-{{ m.id }}">
+  <div class="meta"><span class="etiqueta">{{ rotulo(m.origem) }}</span> {{ m.chave }}{% if m.agente %} · só para {{ m.agente }}{% endif %} · {{ m.atualizado_em|data('%d/%m/%Y %H:%M') }}</div>
+  <form hx-post="/memoria/{{ m.id }}/editar">
+    <input type="hidden" name="empresa" value="{{ empresa }}">
+    <textarea name="conteudo" rows="{{ [2, (m.conteudo|length // 110) + m.conteudo.count('\n') + 1]|max }}">{{ m.conteudo }}</textarea>
+    <div class="acoes"><button class="secundario pequeno">Salvar</button>
+      <button type="button" class="link" hx-post="/memoria/{{ m.id }}/apagar" hx-vals='{"empresa": "{{ empresa }}"}' hx-target="#mem-{{ m.id }}" hx-swap="outerHTML" hx-confirm="Apagar esta anotação?">apagar</button></div>
+  </form>
+</article>
+{% else %}<p class="vazio">Nenhuma anotação{{ ' com este filtro' if origem }}.</p>{% endfor %}
+
+<details class="caixa"><summary><b>Escrever uma nota para os agentes</b></summary>
+  <form hx-post="/memoria/nova">
+    <input type="hidden" name="empresa" value="{{ empresa }}">
+    <label>Nota <textarea name="conteudo" rows="3" required placeholder="Ex.: Nunca prometa prazo de entrega no mesmo dia."></textarea></label>
+    <div class="duas-colunas">
+      <label>Título curto (opcional) <input name="chave" placeholder="nota-do-jaison"></label>
+      <label>Para qual agente <select name="agente"><option value="">todos</option>{% for a in agentes %}<option>{{ a }}</option>{% endfor %}</select></label>
+    </div>
+    <button>Salvar nota</button>
+  </form>
+  <p class="dica">Suas notas e as anotações que você editar ficam protegidas: a consolidação não resume nem apaga.</p>
+</details>
+{% endblock %}

@@ -6,7 +6,7 @@ entrega (aparece na Biblioteca e na prévia da aprovação). Nada aqui publica o
 
 from __future__ import annotations
 
-from datetime import datetime, time as hora
+from datetime import datetime, time as hora, timezone
 
 from sqlalchemy import func, select
 
@@ -65,7 +65,7 @@ def gerar_imagem(ctx: Contexto, descricao: str, formato: str, nome: str | None =
     slug = _slug(ctx)
     o = imagens.opcoes(ctx.config)
     limite = int(o["max_imagens_por_dia_por_empresa"] or 0)
-    inicio = datetime.combine(datetime.now().date(), hora.min).astimezone()
+    inicio = datetime.combine(datetime.now().date(), hora.min).astimezone().astimezone(timezone.utc)  # banco em UTC
     with ctx.sessoes() as s:
         hoje = s.scalar(select(func.count()).select_from(LogExecucao).where(
             LogExecucao.empresa_id == ctx.empresa_id, LogExecucao.tipo == "imagem", LogExecucao.erro.is_(None),

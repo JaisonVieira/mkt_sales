@@ -90,6 +90,7 @@ class Aprovacao(Base):
     decidido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     executado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resultado_execucao: Mapped[dict | None] = mapped_column(JSON)
+    aprovado_por: Mapped[str | None] = mapped_column(String(40))  # None = o Jaison; "liberacao:<id>" = autonomia
 
 
 class Liberacao(Base):
@@ -102,6 +103,7 @@ class Liberacao(Base):
     categoria: Mapped[str] = mapped_column(String(80))
     texto_ordem: Mapped[str] = mapped_column(Text)  # a frase do Jaison que concedeu
     ativa: Mapped[bool] = mapped_column(Boolean, default=True)
+    limite_por_dia: Mapped[int] = mapped_column(Integer, default=3)  # itens aprovados sozinhos por dia, no máximo
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora)
     revogado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -154,3 +156,30 @@ class LogExecucao(Base):
     duracao_ms: Mapped[int] = mapped_column(Integer, default=0)
     erro: Mapped[str | None] = mapped_column(Text)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora, index=True)
+
+
+class Rotina(Base):
+    """Estado de uma rotina agendada para UMA empresa (ligada/desligada, quando, última execução)."""
+
+    __tablename__ = "rotinas"
+    __table_args__ = (UniqueConstraint("nome", "empresa_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nome: Mapped[str] = mapped_column(String(60))
+    empresa_id: Mapped[int] = mapped_column(ForeignKey("empresas.id"), index=True)
+    ligada: Mapped[bool] = mapped_column(Boolean, default=False)
+    cron: Mapped[str] = mapped_column(String(60))  # hora local desta máquina
+    proxima_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ultima_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ultima_tarefa_id: Mapped[int | None] = mapped_column(Integer)
+    ultimo_resultado: Mapped[str | None] = mapped_column(Text)
+    marco: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # novos_leads: desde quando procurar
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora, onupdate=agora)
+
+
+class Ajuste(Base):
+    """Ajustes feitos pela tela (valem mais que o config.yaml). Ex.: autonomia.liberacoes_ativas."""
+
+    __tablename__ = "ajustes"
+    chave: Mapped[str] = mapped_column(String(80), primary_key=True)
+    valor: Mapped[dict] = mapped_column(JSON)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=agora, onupdate=agora)

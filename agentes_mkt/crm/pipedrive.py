@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -108,6 +109,21 @@ class Pipedrive:
             return self._paginar(f"/pipelines/{funil_id}/deals", {"everyone": 1, **params}, limite)
         return self._paginar("/deals", params, limite)
 
+    def recentes(self, tipo: str, desde: datetime, limite: int = 50) -> list[Registro]:
+        """Negócios ou leads criados depois de `desde` (mais novos primeiro). Para a rotina de novos contatos."""
+        caminho = {"negocio": "/deals", "lead": "/leads"}[tipo]
+        params: dict[str, Any] = {"sort": "add_time DESC", "start": 0, "limit": min(100, limite)}
+        if tipo == "negocio":
+            params["status"] = "all_not_deleted"
+        corpo = self._req("GET", caminho, params=params)
+        saida = []
+        for item in corpo.get("data") or []:
+            criado = data_pipedrive(item.get("add_time"))
+            if criado is None or criado <= desde:
+                break
+            saida.append(item)
+        return saida[:limite]
+
     def obter(self, tipo: str, id_: int | str) -> Registro:
         return self._dados("GET", f"/{ENDPOINT[tipo]}/{id_}") or {}
 
@@ -176,3 +192,15 @@ def _contar(itens: list[dict[str, Any]], campo: str) -> dict[str, int]:
         k = str(i.get(campo))
         out[k] = out.get(k, 0) + 1
     return out
+
+
+def data_pipedrive(texto: Any) -> datetime | None:
+    """'2026-12-07 10:00:00' (UTC, negócios) ou '2026-12-07T10:00:00.000Z' (leads) → datetime com fuso."""
+    if not texto:
+        return None
+    s = str(texto).replace("Z", "+00:00").replace(" ", "T")
+    try:
+        d = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
