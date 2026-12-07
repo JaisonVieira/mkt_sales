@@ -247,6 +247,9 @@ def _validar_canal(amb: Ambiente, a: Aprovacao) -> None:
             if horario_texto(quando) != c["horario"]:
                 a.payload_json = {**p, "payload": {**c, "horario": horario_texto(quando)}}
     except ErroCanal as e:
+        if "precisa de uma imagem" in str(e):  # a imagem não é editável aqui: precisa de uma arte nova
+            raise ErroAprovacao(f"{e}. Rejeite com o motivo \"falta a arte\" e peça no Chat: "
+                                "\"crie a arte para este post do Instagram\".") from e
         raise ErroAprovacao(f"{e}. Use 'Editar e aprovar' para corrigir.") from e
 
 
