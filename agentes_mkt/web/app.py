@@ -224,6 +224,10 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
     def inicio():
         return RedirectResponse("/chat", status_code=303)
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        return FileResponse(AQUI / "static" / "favicon.ico")
+
     @app.get("/saude")
     def saude():
         return {"ok": True, "app": "agentes-mkt", "versao": estado.versao}

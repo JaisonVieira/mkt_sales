@@ -7,6 +7,7 @@ if not exist "%UV%" set "UV=uv"
 git pull --ff-only || (echo Nao consegui atualizar pelo Git. & pause & exit /b 1)
 "%UV%" sync
 "%UV%" run agentes check
+"%UV%" run --no-sync agentes atalho
 echo.
 echo Atualizado. Abra pelo atalho "Agentes".
 pause
