@@ -94,7 +94,10 @@ def test_todas_as_telas_abrem(sistema):
     for url in ("/chat", "/chat?empresa=padaria-alfa", "/tarefas", "/tarefas/quadro", f"/tarefas/{raiz}", f"/tarefas?ordem={raiz}",
                 "/entregas", "/entregas?q=quentinho", f"/entregas/{eid}", "/aprovacoes", "/aprovacoes?status=todas",
                 f"/aprovacoes/{aid}/editar", "/empresas", "/empresas/padaria-alfa", "/empresas/nova?nome=Café Gama",
-                "/custos", "/sistema", "/saude", "/contador-aprovacoes"):
+                "/custos", "/sistema", "/saude", "/contador-aprovacoes",
+                # o que o quadro pede sozinho a cada 3 s, com filtros vazios
+                "/tarefas/quadro?visao=agentes&empresa=&agente=&ordem=", "/tarefas/quadro?visao=status&empresa=&agente=&ordem=",
+                "/tarefas?ordem=", f"/tarefas?ordem=T-{raiz}", "/carteira", "/carteira?empresa=padaria-alfa"):
         r = cliente.get(url)
         assert r.status_code == 200, url
     assert "Pão quentinho" in cliente.get("/entregas?q=quentinho").text

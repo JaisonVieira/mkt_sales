@@ -86,6 +86,12 @@ def versao_do_sistema(raiz: Path) -> str:
     return "dev"
 
 
+def _numero(texto: str | None) -> int | None:
+    """Filtro numérico vindo da URL: vazio ou inválido = sem filtro (o quadro manda `ordem=` vazio)."""
+    texto = (texto or "").strip().lstrip("Tt-")
+    return int(texto) if texto.isdigit() else None
+
+
 def gravar_variavel_env(arquivo: Path, nome: str, valor: str) -> None:
     """Grava/atualiza NOME=valor no .env da instalação, sem mexer nas outras linhas."""
     if not re.fullmatch(r"[A-Z][A-Z0-9_]*", nome):
@@ -365,7 +371,8 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
                 "trabalhadores": sum(1 for th in orq._threads if th.is_alive())}
 
     @app.get("/tarefas", response_class=HTMLResponse)
-    def quadro(request: Request, empresa: str = "", agente: str = "", ordem: int | None = None, visao: str = ""):
+    def quadro(request: Request, empresa: str = "", agente: str = "", ordem: str = "", visao: str = ""):
+        ordem = _numero(ordem)
         visao = visao or ("status" if (agente or ordem) else "agentes")
         with sessao() as s:
             ctx = contexto_agentes(s, empresa) if visao == "agentes" else contexto_quadro(s, empresa, agente, ordem)
@@ -374,7 +381,8 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
         return pagina(request, "tarefas.html", ctx)
 
     @app.get("/tarefas/quadro", response_class=HTMLResponse)
-    def quadro_fragmento(request: Request, empresa: str = "", agente: str = "", ordem: int | None = None, visao: str = "status"):
+    def quadro_fragmento(request: Request, empresa: str = "", agente: str = "", ordem: str = "", visao: str = "status"):
+        ordem = _numero(ordem)
         with sessao() as s:
             if visao == "agentes":
                 return fragmento(request, "_quadro_agentes.html", contexto_agentes(s, empresa))
