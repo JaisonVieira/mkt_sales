@@ -26,6 +26,15 @@
   <input type="password" name="valor" placeholder="sk-…" size="40" autocomplete="off">
   <button type="submit">{{ 'Trocar chave' if chave_imagens else 'Salvar chave' }}</button>
 </form>
+<h2 id="backup">Backup</h2>
+{% if backup_feito %}<div class="aviso ok">Backup feito.</div>{% endif %}
+{% if erro_backup %}<div class="aviso erro">O último backup automático falhou: {{ erro_backup }}. O sistema tenta de novo a cada 10 minutos.</div>{% endif %}
+<p class="dica">Uma vez por dia, com o sistema aberto, é feito um backup do banco, dos perfis e dos ajustes locais em <code>{{ pasta_backups }}</code> (ficam os últimos 14 dias e um por mês dos últimos 6 meses). O <b>.env</b> (chaves) e as artes não entram: guarde o .env num lugar seguro.</p>
+{% if backups %}<table class="tabela"><tr><th>Quando</th><th>Arquivo</th><th>Tamanho</th></tr>
+{% for b in backups %}<tr><td>{{ b.criado.strftime('%d/%m/%Y %H:%M') }}</td><td><code>{{ b.nome }}</code></td><td>{{ (b.tamanho / 1024)|round|int }} KB</td></tr>{% endfor %}</table>
+{% else %}<p class="aviso">Ainda não há backup.</p>{% endif %}
+<div class="acoes"><button class="secundario" hx-post="/sistema/backup">Fazer backup agora</button>
+<span class="dica">Para voltar um backup: feche o sistema e rode <code>uv run agentes restaurar &lt;arquivo&gt;</code> (veja OPERACAO.md).</span></div>
 <h2>Verificação <small>{{ rel.erros }} erro(s), {{ rel.avisos }} aviso(s)</small></h2>
 <ul class="verificacao">
 {% for nivel, secao, msg in rel.itens if nivel in ('aviso', 'erro') %}<li class="{{ nivel }}"><b>{{ secao }}</b>: {{ msg }}</li>{% else %}<li>Tudo certo ✅</li>{% endfor %}

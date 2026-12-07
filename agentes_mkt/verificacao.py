@@ -275,6 +275,26 @@ def verificar(config: Config, rede: bool = False) -> Relatorio:
         r.add(ERRO, S, f"falha ao abrir/criar o banco: {e}")
         fabrica = None
 
+    # --- Backup -------------------------------------------------------------------
+    S = "Backup"
+    from datetime import datetime as _dt
+
+    from . import backup
+
+    ob = backup.opcoes(c)
+    if not ob["ativo"]:
+        r.add(AVISO, S, "backup diário desligado (backup.ativo: false)")
+    else:
+        u = backup.ultimo(c)
+        if u is None:
+            r.add(OK, S, "nenhum backup ainda: o primeiro sai quando o sistema abrir (ou rode `agentes backup`)")
+        else:
+            dias = (_dt.now() - u.criado).days
+            r.add(AVISO if dias >= 3 else OK, S, f"último backup {u.criado:%d/%m/%Y %H:%M} ({u.nome})"
+                  + (f": há {dias} dias sem backup — o sistema ficou fechado?" if dias >= 3 else ""))
+        if ob["pasta_extra"] and not Path(str(ob["pasta_extra"])).expanduser().is_dir():
+            r.add(AVISO, S, f"backup.pasta_extra não existe: {ob['pasta_extra']}")
+
     # --- Rotinas e autonomia ---------------------------------------------------
     S = "Rotinas e autonomia"
     from . import agendador

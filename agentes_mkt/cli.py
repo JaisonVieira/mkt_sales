@@ -398,6 +398,47 @@ def _cmd_pacote(args) -> int:
     return 0
 
 
+def _cmd_backup(args) -> int:
+    from . import backup
+
+    config = carregar_config()
+    if args.listar:
+        lista = backup.listar(config)
+        for i in lista:
+            print(f"{i.criado:%d/%m/%Y %H:%M}  {i.tamanho / 1024:>8.0f} KB  {i.caminho}")
+        if not lista:
+            print("Nenhum backup ainda.")
+        return 0
+    try:
+        info = backup.fazer(config, "manual")
+    except backup.ErroBackup as e:
+        print(f"❌ {e}")
+        return 1
+    print(f"✅ Backup feito: {info.caminho} ({info.tamanho / 1024:.0f} KB)")
+    print("   Inclui banco, perfis e ajustes locais. NÃO inclui o .env (chaves) nem as artes.")
+    return 0
+
+
+def _cmd_restaurar(args) -> int:
+    from . import backup
+
+    config = carregar_config()
+    if not args.sim:
+        print(f"Isto troca o banco e os perfis desta máquina pelos do backup {args.arquivo}.")
+        print("O estado atual é guardado antes num backup 'antes-da-restauracao'.")
+        if input("Digite RESTAURAR para continuar: ").strip() != "RESTAURAR":
+            print("Nada foi feito.")
+            return 1
+    try:
+        antes = backup.restaurar(config, Path(args.arquivo))
+    except backup.ErroBackup as e:
+        print(f"❌ {e}")
+        return 1
+    print(f"✅ Restaurado. O estado anterior ficou em: {antes.caminho}")
+    print("   Abra o sistema de novo pelo atalho.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="agentes", description="Sistema local de agentes de marketing e pré-vendas")
     sub = ap.add_subparsers(dest="comando", required=True)
@@ -459,6 +500,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-e", "--empresas", nargs="+", required=True, help="perfis que vão no pacote (slugs), ex.: -e clinica-valeria-avanzi")
     p.add_argument("--saida", help="arquivo .zip de saída (padrão: <pasta de dados>/pacotes/agentes-<versão>.zip)")
     p.set_defaults(func=_cmd_pacote)
+
+    p = sub.add_parser("backup", help="faz um backup agora (banco + perfis + ajustes locais) ou lista os backups")
+    p.add_argument("--listar", action="store_true", help="só lista os backups existentes")
+    p.set_defaults(func=_cmd_backup)
+
+    p = sub.add_parser("restaurar", help="volta um backup (com o sistema FECHADO)")
+    p.add_argument("arquivo", help="o .zip do backup (data/backups/diarios/...)")
+    p.add_argument("--sim", action="store_true", help="não pede confirmação")
+    p.set_defaults(func=_cmd_restaurar)
 
     for nome in ("abrir", "web"):
         p = sub.add_parser(nome, help="abre a interface web (liga servidor e trabalhadores se ainda não estiverem no ar)")

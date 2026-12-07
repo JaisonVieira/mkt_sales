@@ -2,6 +2,8 @@
 
 Multiempresa e independente de setor. O conhecimento vive em arquivos `.md`; o código só os lê.
 
+**Uso e manutenção do dia a dia (abrir, aprovar, atualizar, backup, restaurar, problemas): [OPERACAO.md](OPERACAO.md).**
+
 ## Duas pastas: código e dados da máquina
 
 **Código (este repositório)**: igual em todas as máquinas, atualizado pelo Git.
@@ -256,6 +258,19 @@ aprovação manual. Ele continua registrado na Caixa como "🤖 aprovado pela li
 desligar a chave) devolve para você tudo que ainda não saiu. Gasto, excluir/mesclar/perder no CRM, playbook
 e memória **nunca** podem ser liberados. O "Histórico de confiança" mostra quanto você aprovou sem editar, por
 empresa e categoria, para ajudar a decidir quando liberar.
+
+## Backup e testes (Fase 7)
+
+- **Backup diário automático** (com o sistema aberto) em `<pasta de dados>/data/backups/diarios/`: banco
+  (cópia consistente e conferida), perfis e ajustes locais. Não inclui o `.env` nem as artes. Retenção de 14
+  diários + 1 por mês por 6 meses; cópia extra opcional em `backup.pasta_extra`. Botão na tela Sistema e
+  `uv run agentes backup` / `uv run agentes restaurar <arquivo>` (com o sistema fechado; guarda antes o estado
+  atual). Detalhes em [OPERACAO.md](OPERACAO.md#3-backup-e-restauração).
+- `/arquivos` serve só as artes (antes servia a pasta de dados inteira).
+- **Testes** (`uv run pytest`): ciclo de aprovação (só `aprovacao.py` chama envio/publicação/exclusão; nada
+  executa sem `status = aprovada`; nada executa duas vezes), permissões por agente conferidas com a tabela do
+  prompt mestre, isolamento entre empresas de ponta a ponta, empresa e setor novos sem código, backup e
+  restauração.
 
 ## Modelos
 

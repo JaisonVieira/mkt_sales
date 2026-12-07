@@ -34,7 +34,7 @@ from markdown_it import MarkdownIt
 from markupsafe import Markup
 from sqlalchemy import func, or_, select
 
-from .. import agendador, aprovacao as cx, arte
+from .. import agendador, aprovacao as cx, arte, backup
 from .. import perfis
 from ..ciclo import FINAIS
 from ..config import Config
@@ -465,8 +465,9 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
 
     @app.get("/arquivos/{caminho:path}")
     def arquivo(caminho: str):
-        base = config.pasta_dados.resolve()
-        alvo = (base / caminho).resolve()
+        # Só anexos (artes, fotos, PDFs). Banco, backups, logs e servidor.json (token) nunca são servidos.
+        base = (config.pasta_dados / "arte").resolve()
+        alvo = (config.pasta_dados / caminho).resolve()
         if not alvo.is_relative_to(base) or not alvo.is_file():
             raise HTTPException(404)
         return FileResponse(alvo)
@@ -1107,7 +1108,7 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
 
     # ---- sistema -------------------------------------------------------------
     @app.get("/sistema", response_class=HTMLResponse)
-    def sistema(request: Request, chave: int = 0):
+    def sistema(request: Request, chave: int = 0, backup_feito: int = 0):
         from ..verificacao import verificar
 
         rel = verificar(config)
@@ -1118,6 +1119,8 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             "chave_imagens": bool(os.environ.get("OPENAI_API_KEY", "").strip()),
             "provedor_imagem": str((config.dados.get("artes") or {}).get("provedor_imagem", "nenhum")),
             "autonomia": cx.autonomia_ligada(config, orq.sessoes),
+            "backups": backup.listar(config)[:5], "erro_backup": orq.erro_backup, "pasta_backups": backup.pasta_backups(config),
+            "backup_feito": backup_feito,
             "rotinas_ligadas": [l for l in agendador.estado(config, orq.sessoes) if l.ligada],
             "proximas": agendador.resumo_proximas(config, orq.sessoes),
             "pode_desligar": estado.servidor is not None})
@@ -1138,6 +1141,15 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
         os.environ[nome] = valor
         orq.executor.fabrica._cache.pop("anthropic", None)  # próximo uso cria o cliente com a chave nova
         return Response(headers={"HX-Redirect": "/sistema?chave=1"})
+
+    @app.post("/sistema/backup", dependencies=protegido)
+    def sistema_backup(request: Request):
+        try:
+            backup.fazer(config, "manual")
+        except backup.ErroBackup as e:
+            return erro(request, str(e))
+        orq.erro_backup = None
+        return ir("/sistema", "backup", backup_feito=1)
 
     @app.post("/sistema/desligar", dependencies=protegido)
     def sistema_desligar(request: Request):

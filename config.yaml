@@ -151,6 +151,15 @@ autonomia:
   minimo_decisoes: 20   # sugestão da tela: só liberar depois de N decisões suas...
   taxa_minima: 0.9      # ...com esta fração aprovada sem edição
 
+# Backup diário (banco + perfis + ajustes locais; sem .env e sem artes) em <pasta de dados>/data/backups/diarios/.
+# Feito na primeira oportunidade de cada dia com o sistema aberto. pasta_extra: cópia em outro lugar
+# (ex.: "C:/Users/Jaison/OneDrive/Backups agentes"); vazio = só na pasta de dados.
+backup:
+  ativo: true
+  manter_diarios: 14
+  manter_mensais: 6
+  pasta_extra: ""
+
 # Memória: rejeições e edições viram anotações; a consolidação propõe regras curtas (aprovação).
 memoria:
   minimo_para_consolidar: 5

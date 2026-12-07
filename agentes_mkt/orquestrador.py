@@ -33,6 +33,7 @@ class Orquestrador:
         self._parar = threading.Event()
         self._threads: list[threading.Thread] = []
         self._trava_fila = threading.Lock()
+        self.erro_backup: str | None = None
 
     # ---- ordens -------------------------------------------------------------
     def nova_ordem(self, texto: str, empresa: str | None = None, criado_por: str = "usuario") -> list[int]:
@@ -135,9 +136,27 @@ class Orquestrador:
 
         return rodar_vencidas(self)
 
+    def backup_diario(self) -> None:
+        """Uma vez por dia (a primeira oportunidade com o sistema aberto): backup da pasta de dados."""
+        from . import backup
+
+        if backup.precisa(self.config):
+            try:
+                info = backup.fazer(self.config)
+                self.erro_backup = None
+                log.info("backup diário: %s", info.caminho)
+            except Exception as e:  # noqa: BLE001 — avisa na tela Sistema, tenta de novo daqui a pouco
+                self.erro_backup = str(e)
+                log.exception("falha no backup diário")
+
     def _agendador(self) -> None:
-        """Thread própria: conferir CRM/e-mail e consolidar memória não pode travar a fila."""
+        """Thread própria: backup, conferir CRM/e-mail e consolidar memória não podem travar a fila."""
+        ultima_falha = -1e9
         while not self._parar.is_set():
+            if self.erro_backup is None or time.monotonic() - ultima_falha >= 600:  # falhou: tenta de 10 em 10 min
+                self.backup_diario()
+                if self.erro_backup:
+                    ultima_falha = time.monotonic()
             try:
                 self.rodar_rotinas()
             except Exception:  # noqa: BLE001
