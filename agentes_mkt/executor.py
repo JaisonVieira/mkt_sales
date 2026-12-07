@@ -284,7 +284,7 @@ class Executor:
             reg = s.get(Tarefa, t.id)
             versao = len(reg.entregas) + 1
             s.add(Entrega(tarefa_id=t.id, tipo=str((entrega.get("dados") or {}).get("tipo") or ("resposta" if t.agente == "SUP" else "texto")),
-                          conteudo=conteudo, dados_json=entrega, versao=versao))
+                          conteudo=conteudo, dados_json=entrega, versao=versao, anexos=list(ctx.arquivos)))
             aprendizado = entrega.get("aprendizado_para_memoria")
             if isinstance(aprendizado, str) and aprendizado.strip() and t.empresa_id and t.agente != "SUP":
                 s.add(Memoria(empresa_id=t.empresa_id, agente=None, chave=f"aprendizado-{t.agente}-T{t.id}",

@@ -21,13 +21,13 @@ FERRAMENTAS: dict[str, int] = {
     # e-mail
     "email_ler_threads": 4, "email_criar_rascunho": 4,
     # artes e canais
-    "gerar_imagem": 5, "compor_arte": 5, "gerar_pdf": 5,
+    "gerar_imagem": 5, "compor_arte": 5, "gerar_pdf": 5, "arte_listar_imagens": 5,
     "whatsapp_preparar_mensagem": 5, "site_criar_rascunho": 5, "redes_agendar_post": 5,
     # métricas
     "ler_metricas": 4,
 }
 
-PREFIXOS_OPCIONAIS = ("canva_",)  # ligadas por empresa na Fase 5
+PREFIXOS_OPCIONAIS = ("canva_",)  # integração opcional futura (Canva)
 
 # Nunca pode aparecer na lista de ferramentas de um agente.
 SO_CODIGO = {"executar_acao_aprovada"}

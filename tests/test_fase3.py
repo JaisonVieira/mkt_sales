@@ -16,7 +16,7 @@ from .roteiro import entrega, usar
 from .test_fase2 import montar, rodar
 
 
-def regras_post(texto_red="Pão quentinho às 7h", tipo="publicar_instagram"):
+def regras_post(texto_red="Pão quentinho às 7h", tipo="publicar_facebook"):
     def sup(c):
         if not c.revisao:
             if c.passo == 0:
@@ -123,7 +123,7 @@ def test_editar_e_aprovar_grava_payload_editado_e_memoria(sistema):
         a = s.get(Aprovacao, aid)
         assert a.status == "aprovada" and a.payload_json["payload"]["legenda"] == "Pão às 7h, sem hashtag"
         assert a.payload_original["payload"]["legenda"] == "Pão quentinho às 7h #pão"
-        assert a.resultado_execucao["status"] == "aguardando_canal" and a.executado_em is None
+        assert a.resultado_execucao["status"] == "agendada" and a.executado_em is None  # amanhã 7h: espera o horário
         m = s.scalars(select(Memoria).where(Memoria.origem == "edicao")).one()
         assert "sem hashtag" in m.conteudo and m.empresa_id == a.empresa_id
         assert all(t.status != "aguardando_aprovacao" for t in s.scalars(select(Tarefa)))

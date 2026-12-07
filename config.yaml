@@ -76,9 +76,9 @@ agentes:
   PES:
     ferramentas: ["@base", "@web", propor_atualizacao_playbook]
   RED:
-    ferramentas: ["@base", "@web", email_criar_rascunho, gerar_pdf, site_criar_rascunho, redes_agendar_post]
+    ferramentas: ["@base", "@web", email_criar_rascunho, arte_listar_imagens, gerar_pdf, site_criar_rascunho, redes_agendar_post]
   ART:
-    ferramentas: ["@base", gerar_imagem, compor_arte, gerar_pdf, redes_agendar_post]
+    ferramentas: ["@base", arte_listar_imagens, gerar_imagem, compor_arte, gerar_pdf, redes_agendar_post]
   PRE:
     ferramentas: ["@base", "@crm_leitura", "@crm_notas_atividades", email_ler_threads, email_criar_rascunho,
                   whatsapp_preparar_mensagem]
@@ -97,7 +97,23 @@ agentes:
   # Exemplo 100% local (sem custo):
   # NUT: {provedor: ollama, modelo: "qwen2.5:14b", ferramentas: [...]}
 
-# Ferramentas opcionais ligadas por empresa (ex.: canva_* para o ART) entram na Fase 5.
+# ---------------------------------------------------------------------------
+# Artes (Fase 5). Arquivos em <pasta de dados>/arte/<empresa>/ (fotos/, geradas/, pecas/, pdf/).
+# provedor_imagem: nenhum (padrão: compõe com fotos reais/cor da marca) | openai (chave OPENAI_API_KEY, tela Sistema)
+artes:
+  provedor_imagem: nenhum
+  modelo_imagem: gpt-image-1
+  qualidade_imagem: medium
+  custo_usd_por_imagem: 0.07       # entra no painel de Custos
+  max_imagens_por_dia_por_empresa: 10
+
+# Canais (Fase 5): WhatsApp Cloud API, Instagram/Facebook (Graph API), LinkedIn e WordPress.
+# Credenciais por empresa na tela Empresas → Conexões. Tudo só sai depois da aprovação.
+canais:
+  meta_api_versao: v23.0           # Graph API da Meta (WhatsApp, Instagram, Facebook)
+  linkedin_versao: "202510"        # cabeçalho LinkedIn-Version (AAAAMM; vale ~1 ano)
+  tolerancia_atraso_h: 2           # post agendado com o sistema desligado no horário: até 2 h depois ainda publica;
+                                   # depois disso fica "atrasado" esperando você clicar em "Publicar agora"
 
 limites:
   max_chamadas_ferramenta_por_tarefa: 25

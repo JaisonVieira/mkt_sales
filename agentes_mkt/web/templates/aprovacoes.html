@@ -5,7 +5,7 @@
 <form method="get" class="filtros">
   {% include "_filtro_empresa.html" %}
   <select name="status" onchange="this.form.submit()">
-    {% for v, r in [('pendente','Pendentes'),('aprovada','Aprovadas'),('rejeitada','Rejeitadas'),('todas','Todas')] %}<option value="{{ v }}" {{ 'selected' if filtros.status == v }}>{{ r }}</option>{% endfor %}
+    {% for v, r in [('pendente','Pendentes'),('aguardando','Aprovadas aguardando saída (agendadas)'),('aprovada','Aprovadas'),('rejeitada','Rejeitadas'),('cancelada','Canceladas'),('todas','Todas')] %}<option value="{{ v }}" {{ 'selected' if filtros.status == v }}>{{ r }}</option>{% endfor %}
   </select>
 </form>
 {% if filtros.status == 'pendente' and itens|length > 1 %}

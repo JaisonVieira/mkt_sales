@@ -37,6 +37,7 @@ class Contexto:
     fase: str = "execucao"  # execucao | revisao (só SUP)
     tarefas_criadas: list[int] = field(default_factory=list)
     tarefas_devolvidas: list[int] = field(default_factory=list)
+    arquivos: list[str] = field(default_factory=list)  # artes/PDFs criados (viram anexos da entrega)
 
 
 @dataclass
@@ -117,6 +118,6 @@ _carregado = False
 def _carregar_modulos() -> None:
     global _carregado
     if not _carregado:
-        from . import crm, emails, internas, web  # noqa: F401  (registram as ferramentas ao importar)
+        from . import artes, canais, crm, emails, internas, web  # noqa: F401  (registram as ferramentas ao importar)
 
         _carregado = True

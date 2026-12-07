@@ -6,15 +6,24 @@
   <tr><th>Versão</th><td>{{ versao }}</td></tr>
   <tr><th>Trabalhadores</th><td>{{ '🟢 ' ~ trabalhadores ~ ' rodando' if trabalhadores else '⚪ parados (a fila não anda)' }}</td></tr>
   <tr><th>Chave da Anthropic</th><td>{{ '🟢 configurada' if chave_anthropic else '🔴 não configurada: os agentes não conseguem trabalhar' }}</td></tr>
+  <tr><th>Geração de imagens</th><td>{% if provedor_imagem in ('nenhum', '') %}⚪ desligada: o ART compõe as artes com fotos reais e as cores da marca{% else %}{{ provedor_imagem }} · {{ '🟢 chave configurada' if chave_imagens else '🔴 falta a chave abaixo' }}{% endif %}</td></tr>
   <tr><th>Autonomia dos agentes</th><td>{{ '🟠 liberações ligadas (config.local.yaml)' if autonomia else '🔒 desligada: tudo que sai para fora passa pela sua aprovação' }}</td></tr>
   <tr><th>Pasta do programa</th><td><code>{{ raiz }}</code></td></tr>
   <tr><th>Pasta de dados</th><td><code>{{ instalacao }}</code> (perfis, banco, chaves; nada disso vai para o GitHub)</td></tr>
 </table>
 <h2>Chave da Anthropic</h2>
 <form hx-post="/sistema/chave" class="filtros" autocomplete="off">
+  <input type="hidden" name="nome" value="ANTHROPIC_API_KEY">
   <input type="password" name="valor" placeholder="sk-ant-…" size="40" autocomplete="off">
   <button type="submit">{{ 'Trocar chave' if chave_anthropic else 'Salvar chave' }}</button>
   <span class="dica">Fica só no arquivo .env da pasta de dados desta máquina. Nunca é mostrada de volta.</span>
+</form>
+<h2>Chave de imagens (opcional)</h2>
+<p class="dica">Só se quiser que o ART gere imagens ilustrativas por IA (OpenAI). Também é preciso ligar <code>artes.provedor_imagem: openai</code> no config.local.yaml da pasta de dados. O custo aparece em Custos; há limite diário por empresa.</p>
+<form hx-post="/sistema/chave" class="filtros" autocomplete="off">
+  <input type="hidden" name="nome" value="OPENAI_API_KEY">
+  <input type="password" name="valor" placeholder="sk-…" size="40" autocomplete="off">
+  <button type="submit">{{ 'Trocar chave' if chave_imagens else 'Salvar chave' }}</button>
 </form>
 <h2>Verificação <small>{{ rel.erros }} erro(s), {{ rel.avisos }} aviso(s)</small></h2>
 <ul class="verificacao">

@@ -108,12 +108,25 @@ class Orquestrador:
                 log.exception("erro no trabalhador %s", agente)
                 self._parar.wait(2)
 
+    def publicar_agendadas(self) -> int:
+        """Posts aprovados com horário: publica os que chegaram na hora (só itens já aprovados)."""
+        from .aprovacao import Ambiente, executar_agendadas
+
+        return executar_agendadas(Ambiente(self.config, self.sessoes, self.conhecimento.garantir_atual))
+
     def _coordenador(self) -> None:
+        ultima_agenda = 0.0
         while not self._parar.is_set():
             try:
                 coordenar(self.sessoes, self.config)
             except Exception:  # noqa: BLE001
                 log.exception("erro no coordenador")
+            if time.monotonic() - ultima_agenda >= 30:
+                ultima_agenda = time.monotonic()
+                try:
+                    self.publicar_agendadas()
+                except Exception:  # noqa: BLE001
+                    log.exception("erro ao publicar agendados")
             self._parar.wait(self.intervalo_s)
 
     def iniciar(self) -> None:

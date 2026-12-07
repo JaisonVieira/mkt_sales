@@ -6,7 +6,7 @@
   {% if versoes|length > 1 %} · versões: {% for v in versoes %}<a href="/entregas/{{ v.id }}" class="{{ 'ativo' if v.id == e.id }}">v{{ v.versao }}</a> {% endfor %}{% endif %}</p>
 <div class="acoes"><button class="secundario" onclick="navigator.clipboard.writeText(document.getElementById('bruto').value); this.textContent='Copiado ✓'">Copiar texto</button></div>
 <textarea id="bruto" hidden>{{ e.conteudo }}</textarea>
-{% for a in e.anexos or [] %}<img class="arte" src="{{ a|url_arquivo }}" alt="arte">{% endfor %}
+{% for a in e.anexos or [] %}{% if a.lower().endswith(".pdf") %}<p><a class="arquivo-pdf" href="{{ a|url_arquivo }}" target="_blank">📄 {{ a.split("/")[-1] }}</a></p>{% else %}<img class="arte" src="{{ a|url_arquivo }}" alt="arte">{% endif %}{% endfor %}
 <article class="md caixa">{{ e.conteudo|md }}</article>
 {% set d = e.dados_json or {} %}
 {% if d.fontes %}<h3>Fontes</h3><ul>{% for f in d.fontes %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}

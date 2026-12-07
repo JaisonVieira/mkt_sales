@@ -8,8 +8,8 @@ Regra central: nenhum caminho de código envia, publica, grava, gasta ou apaga s
   e a edição vira memória da empresa, para os agentes aprenderem o jeito do Jaison.
 - Rejeitar: exige comentário; vira memória da empresa (origem "rejeicao").
 
-Ações sem executor ainda (e-mail, WhatsApp, redes, CRM...) ficam aprovadas e aguardando o canal,
-que chega nas Fases 4 e 5; quando chegar, executa exatamente o payload aprovado.
+Ações sem executor (tipo desconhecido) ficam aprovadas e aguardando o canal; posts com horário ficam
+"agendados" e são publicados pelo coordenador quando chega a hora (`executar_agendadas`).
 """
 
 from __future__ import annotations
@@ -50,9 +50,10 @@ class Campo:
 
 _ROTULOS = {"motivo_perda": "Motivo da perda (vai para o CRM)", "cc": "Cópia (cc)", "destino": "Destinatário / destino", "payload": "Conteúdo", "conteudo": "Conteúdo do arquivo",
             "assunto": "Assunto", "corpo": "Corpo", "texto": "Texto", "legenda": "Legenda", "horario": "Horário",
-            "quando": "Horário", "titulo": "Título", "mensagem": "Mensagem"}
+            "quando": "Horário", "titulo": "Título", "mensagem": "Mensagem", "modelo": "Modelo aprovado do WhatsApp",
+            "resumo": "Resumo", "texto_alternativo": "Descrição da imagem (acessibilidade)"}
 _NAO_EDITAVEIS = {"motivo", "tarefa_id", "agente", "ordem_id", "setor", "arquivo", "novo"}
-_NAO_EDITAVEIS_DENTRO = {"tipo", "id", "negocio_id", "manter_id", "em_resposta_a"}
+_NAO_EDITAVEIS_DENTRO = {"tipo", "id", "negocio_id", "manter_id", "em_resposta_a", "imagem", "post_id", "idioma"}
 
 
 def campos_editaveis(a: Aprovacao) -> list[Campo]:
@@ -182,20 +183,100 @@ def _exec_crm(amb: Ambiente, a: Aprovacao) -> dict[str, Any]:
     return {"status": "executada", "mensagem": msg}
 
 
+def _imagem_do_item(amb: Ambiente, a: Aprovacao, slug: str) -> Path | None:
+    """A imagem aprovada, conferida: só da pasta de artes da empresa DO ITEM."""
+    from .arte import ErroArte, resolver_arquivo
+
+    img = _corpo(a.payload_json).get("imagem")
+    if not img:
+        return None
+    try:
+        return resolver_arquivo(amb.config, slug, str(img))
+    except ErroArte as e:
+        raise ErroAprovacao(f"imagem: {e}") from e
+
+
+def _validar_canal(amb: Ambiente, a: Aprovacao) -> None:
+    """Conferência antes de aprovar (o item fica pendente se algo estiver errado)."""
+    from .canais import ErroCanal, horario_texto, interpretar_horario, linkedin, meta, whatsapp, wordpress
+
+    p, c = a.payload_json or {}, _corpo(a.payload_json or {})
+    slug = _slug_empresa(amb, a)
+    try:
+        if a.acao_externa == "enviar_whatsapp":
+            whatsapp.validar(str(p.get("destino") or ""), c)
+        elif a.acao_externa in ("publicar_instagram", "publicar_facebook"):
+            tem = _imagem_do_item(amb, a, slug) is not None
+            (meta.validar_instagram if a.acao_externa == "publicar_instagram" else meta.validar_facebook)(c, tem)
+        elif a.acao_externa == "publicar_linkedin":
+            _imagem_do_item(amb, a, slug)
+            linkedin.validar(c)
+        elif a.acao_externa == "publicar_site":
+            wordpress.validar(c)
+        if c.get("horario"):
+            quando = interpretar_horario(str(c["horario"]))
+            if quando and quando < agora():
+                raise ErroCanal(f"o horário {c['horario']} já passou: use 'Editar e aprovar' para mudar (ou apague para publicar ao aprovar)")
+            if horario_texto(quando) != c["horario"]:
+                a.payload_json = {**p, "payload": {**c, "horario": horario_texto(quando)}}
+    except ErroCanal as e:
+        raise ErroAprovacao(f"{e}. Use 'Editar e aprovar' para corrigir.") from e
+
+
+def _exec_canal(amb: Ambiente, a: Aprovacao) -> dict[str, Any]:
+    from .canais import ErroCanal, interpretar_horario, linkedin, meta, whatsapp, wordpress
+
+    p, c = a.payload_json, _corpo(a.payload_json)
+    slug = _slug_empresa(amb, a)
+    try:
+        if a.acao_externa == "enviar_whatsapp":
+            return whatsapp.enviar(amb.config, slug, str(p.get("destino") or ""), c)
+        if a.acao_externa == "publicar_instagram":
+            return meta.publicar_instagram(amb.config, slug, c, _imagem_do_item(amb, a, slug))
+        if a.acao_externa == "publicar_facebook":
+            return meta.publicar_facebook(amb.config, slug, c, _imagem_do_item(amb, a, slug))
+        if a.acao_externa == "publicar_linkedin":
+            return linkedin.publicar(amb.config, slug, c, _imagem_do_item(amb, a, slug))
+        if a.acao_externa == "publicar_site":
+            quando = interpretar_horario(c.get("horario"))
+            corpo = dict(c)
+            if not corpo.get("post_id"):  # site não estava conectado na hora do rascunho: cria agora com o texto aprovado
+                corpo["post_id"] = wordpress.criar_rascunho(amb.config, slug, corpo)["id"]
+            return wordpress.publicar(amb.config, slug, corpo, quando.isoformat() if quando else None)
+    except ErroCanal as e:
+        raise ErroAprovacao(str(e)) from e
+    raise ErroAprovacao(f"canal desconhecido: {a.acao_externa}")
+
+
 EXECUTORES: dict[str, Callable[[Ambiente, Aprovacao], dict[str, Any]]] = {
     "atualizar_playbook": _exec_playbook,
     "enviar_email": _exec_email,
     "crm_marcar_perdido": _exec_crm,
     "crm_excluir": _exec_crm,
     "crm_mesclar": _exec_crm,
+    "enviar_whatsapp": _exec_canal,
+    "publicar_instagram": _exec_canal,
+    "publicar_facebook": _exec_canal,
+    "publicar_linkedin": _exec_canal,
+    "publicar_site": _exec_canal,
 }
+# Publicados pelo próprio sistema no horário aprovado (o site agenda no próprio WordPress).
+AGENDAVEIS = {"publicar_instagram", "publicar_facebook", "publicar_linkedin"}
 
 # Conferência antes de aprovar: o que falta para executar vira aviso, e o item continua pendente para edição.
-VALIDADORES: dict[str, Callable[[dict[str, Any]], None]] = {"enviar_email": _validar_email}
+VALIDADORES: dict[str, Callable[[Ambiente, Aprovacao], None]] = {
+    "enviar_email": lambda amb, a: _validar_email(a.payload_json or {}),
+    **{tipo: _validar_canal for tipo in ("enviar_whatsapp", "publicar_instagram", "publicar_facebook",
+                                         "publicar_linkedin", "publicar_site")},
+}
 
 # Sinônimos que os agentes usam para a mesma ação.
 SINONIMOS = {"enviar_e-mail": "enviar_email", "email": "enviar_email", "responder_email": "enviar_email",
-             "enviar_emails": "enviar_email"}
+             "enviar_emails": "enviar_email", "whatsapp": "enviar_whatsapp", "enviar_mensagem_whatsapp": "enviar_whatsapp",
+             "responder_whatsapp": "enviar_whatsapp", "publicar_post_instagram": "publicar_instagram",
+             "postar_instagram": "publicar_instagram", "publicar_post_linkedin": "publicar_linkedin",
+             "postar_linkedin": "publicar_linkedin", "postar_facebook": "publicar_facebook",
+             "publicar_post_site": "publicar_site", "publicar_blog": "publicar_site", "publicar_wordpress": "publicar_site"}
 
 
 def normalizar_acao(tipo: str, acao: dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -225,7 +306,31 @@ def guardar_copia(config: Config, arquivo: Path, grupo: str) -> Path:
     return copia
 
 
-def executar_acao_aprovada(amb: Ambiente, aprovacao_id: int) -> dict[str, Any]:
+def _momento(amb: Ambiente, a: Aprovacao, forcar_agora: bool) -> dict[str, Any] | None:
+    """Para posts com horário: None = pode executar agora; senão, o resultado 'agendada'/'atrasada'."""
+    from .canais import ErroCanal, interpretar_horario, opcoes
+
+    if a.acao_externa not in AGENDAVEIS or forcar_agora:
+        return None
+    try:
+        quando = interpretar_horario(_corpo(a.payload_json).get("horario"))
+    except ErroCanal as e:
+        return {"status": "erro", "mensagem": str(e)}
+    if quando is None:
+        return None
+    agora_ = agora()
+    if quando > agora_:
+        return {"status": "agendada", "quando": quando.isoformat(),
+                "mensagem": f"Agendado para {quando.astimezone().strftime('%d/%m %H:%M')}. O sistema precisa estar aberto nesse horário."}
+    tolerancia = float(opcoes(amb.config).get("tolerancia_atraso_h", 2))
+    if (agora_ - quando).total_seconds() > tolerancia * 3600:
+        return {"status": "atrasada", "quando": quando.isoformat(),
+                "mensagem": (f"Não publicado: o sistema estava desligado em {quando.astimezone().strftime('%d/%m %H:%M')}. "
+                             "Confira se o texto ainda faz sentido e clique em 'Publicar agora'.")}
+    return None
+
+
+def executar_acao_aprovada(amb: Ambiente, aprovacao_id: int, forcar_agora: bool = False) -> dict[str, Any]:
     """Executa exatamente o payload aprovado. Único ponto do sistema que executa ações."""
     with amb.sessoes.begin() as s:
         a = s.get(Aprovacao, aprovacao_id)
@@ -240,6 +345,10 @@ def executar_acao_aprovada(amb: Ambiente, aprovacao_id: int) -> dict[str, Any]:
             a.resultado_execucao = {"status": "aguardando_canal",
                                     "mensagem": f"Aprovado. O canal '{a.acao_externa}' ainda não está ligado; será executado quando estiver."}
             return a.resultado_execucao
+        espera = _momento(amb, a, forcar_agora)
+        if espera is not None:
+            a.resultado_execucao = espera
+            return espera
         try:
             resultado = executor(amb, a)
         except Exception as e:  # noqa: BLE001 — registra e deixa o item aprovado para nova tentativa
@@ -311,11 +420,23 @@ def aprovar(amb: Ambiente, aprovacao_id: int, edicao: dict[str, str] | None = No
                     origem="edicao"))
         validar = VALIDADORES.get(a.acao_externa)
         if validar:
-            validar(a.payload_json or {})  # ErroAprovacao desfaz a transação: nada fica aprovado
+            validar(amb, a)  # ErroAprovacao desfaz a transação: nada fica aprovado
         a.status, a.decidido_em = "aprovada", agora()
         a.comentario_usuario = (comentario or "").strip() or None
         _fechar_tarefa_se_decidida(s, _tarefa_de(s, a))
     return executar_acao_aprovada(amb, aprovacao_id)
+
+
+def cancelar(amb: Ambiente, aprovacao_id: int) -> None:
+    """Desiste de um item aprovado que ainda não saiu (agendado, atrasado, com erro ou sem canal)."""
+    with amb.sessoes.begin() as s:
+        a = s.get(Aprovacao, aprovacao_id)
+        if a is None:
+            raise ErroAprovacao(f"item {aprovacao_id} não existe")
+        if a.status != "aprovada" or a.executado_em is not None:
+            raise ErroAprovacao("só dá para cancelar o que foi aprovado e ainda não saiu")
+        a.status = "cancelada"
+        a.resultado_execucao = {**(a.resultado_execucao or {}), "status": "cancelada", "mensagem": "Cancelado por você; nada foi enviado."}
 
 
 def rejeitar(amb: Ambiente, aprovacao_id: int, comentario: str) -> None:
@@ -336,3 +457,23 @@ def rejeitar(amb: Ambiente, aprovacao_id: int, comentario: str) -> None:
                       f"Peça rejeitada (resumo): {_resumo(a.payload_json or {})}")[:1500],
             origem="rejeicao"))
         _fechar_tarefa_se_decidida(s, t)
+
+
+def _chegou(quando: Any) -> bool:
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(str(quando)) <= agora()
+    except ValueError:
+        return False
+
+
+def executar_agendadas(amb: Ambiente) -> int:
+    """Chamado pelo coordenador: publica os posts aprovados cujo horário chegou. Retorna quantos tentou."""
+    with amb.sessoes() as s:
+        ids = [a.id for a in s.scalars(select(Aprovacao).where(
+            Aprovacao.status == "aprovada", Aprovacao.executado_em.is_(None), Aprovacao.acao_externa.in_(AGENDAVEIS)))
+            if (a.resultado_execucao or {}).get("status") == "agendada" and _chegou((a.resultado_execucao or {}).get("quando"))]
+    for aid in ids:
+        executar_acao_aprovada(amb, aid)
+    return len(ids)

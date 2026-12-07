@@ -177,6 +177,41 @@ pronta `ordens_prontas.revisao_carteira`: os agentes classificam cada negócio (
 🟡 follow-up, 🟢 em dia), registram a última ação e a próxima proposta, e o que precisar sair (e-mail, perda)
 vai para a aprovação.
 
+## Artes e canais (Fase 5)
+
+### Artes
+Tudo de uma empresa fica em `<pasta de dados>/arte/<empresa>/`: `fotos/` (banco de fotos), `geradas/`,
+`pecas/` (artes finais) e `pdf/`. Um agente só usa arquivos da empresa da tarefa.
+
+- **Identidade visual** (tela Empresas → empresa): cores e fontes vêm da seção 6 do perfil
+  (`- Cores (hex): #5A3A1E, #F2C14E`, `- Fontes: Montserrat`); o **logotipo** e as **fotos reais** você envia ali.
+- `compor_arte` (ART) monta a peça no tamanho do canal (feed 1080×1350, story 1080×1920, LinkedIn, Google Meu
+  Negócio...): foto ou cor da marca + título + apoio + rodapé com os elementos obrigatórios do playbook + logo,
+  com contraste conferido e texto nunca menor que 28 px.
+- `gerar_imagem` (ART): **desligada por padrão**. Para ligar, coloque `artes: {provedor_imagem: openai}` no
+  `config.local.yaml` da pasta de dados e a chave na tela Sistema. O custo entra em Custos; limite diário por empresa.
+  Imagem gerada é só ilustrativa (nunca cliente, resultado ou local real).
+- `gerar_pdf` (ART, RED): one-pager/material com as cores e o logo da empresa.
+- As artes e PDFs aparecem na **Biblioteca** (galeria) e na **prévia da aprovação**.
+
+### Canais (cada empresa com as suas credenciais, tela Empresas → Conexões → Testar conexões)
+| Canal | O agente pode | Só depois da sua aprovação |
+|---|---|---|
+| WhatsApp (Cloud API oficial) | `whatsapp_preparar_mensagem` (PRE, NUT, ESP): confere telefone e texto | enviar (texto até 24 h após a última mensagem do cliente; fora disso, modelo aprovado) |
+| Instagram / Facebook | `redes_agendar_post` (RED, ART): confere legenda, limites, imagem e horário | publicar (no horário, se houver) |
+| LinkedIn | `redes_agendar_post` | publicar (com imagem e hashtags) |
+| Site (WordPress) | `site_criar_rascunho` (RED): cria rascunho (não público) | publicar (com o título e o texto aprovados; agendamento pelo próprio WordPress) |
+
+- **Posts com horário:** aprovados ficam "agendados" (filtro *Aprovadas aguardando saída* na Caixa) e saem
+  no horário **se o sistema estiver aberto**. Se estava desligado e passou mais de 2 h
+  (`canais.tolerancia_atraso_h`), o post **não sai sozinho**: aparece "atrasado" com o botão *Publicar agora*.
+  Qualquer item aprovado que ainda não saiu pode ser **cancelado**.
+- Instagram exige a imagem num endereço público: o sistema envia a arte aprovada para a página do Facebook
+  da empresa como foto **não publicada** e usa o endereço dela.
+- Versões das APIs em `config.yaml` → `canais` (`meta_api_versao`, `linkedin_versao`). Se o LinkedIn recusar a
+  versão, ajuste `linkedin_versao` (AAAAMM) no `config.local.yaml`.
+- Automatizar o WhatsApp Web é proibido: só a API oficial.
+
 ## Modelos
 
 Em `config.yaml > agentes`: Opus 5.5 para SUP, ESP, EST e GUA; Haiku 5.5 para o CRM; Sonnet 5.5 para os demais.

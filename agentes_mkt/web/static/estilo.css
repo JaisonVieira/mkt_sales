@@ -152,3 +152,18 @@ pre.diff span.mais { background: #e3f4e8; display: inline-block; width: 100%; } 
 label.inline { display: inline; }
 .teste-conexao { list-style: none; padding: 0; }
 .nowrap { white-space: nowrap; }
+
+/* Fase 5: identidade visual, conexões por canal, PDFs */
+.identidade-resumo { display: grid; gap: .4rem; margin: .6rem 0 1rem; }
+.amostra { display: inline-block; width: 1.1rem; height: 1.1rem; border-radius: 4px; border: 1px solid var(--linha); vertical-align: middle; }
+.logo-mini { max-height: 48px; max-width: 160px; vertical-align: middle; background: #fff; border: 1px solid var(--linha); border-radius: 6px; padding: 2px; }
+.envio-arquivos { display: grid; gap: .6rem; max-width: 640px; }
+.galeria-fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: .5rem; }
+.galeria-fotos figure { position: relative; margin: 0; }
+.galeria-fotos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 1px solid var(--linha); }
+.galeria-fotos .mini { position: absolute; top: 4px; right: 4px; padding: 0 .4rem; font-size: .75rem; line-height: 1.4; }
+.grupo-conexao { border: 1px solid var(--linha); border-radius: var(--raio); padding: .4rem .8rem; margin: .5rem 0; background: var(--papel); }
+.grupo-conexao summary { cursor: pointer; font-weight: 600; padding: .3rem 0; }
+.grupo-conexao[open] summary { margin-bottom: .4rem; }
+.arquivo-pdf { display: inline-block; padding: .4rem .7rem; border: 1px solid var(--linha); border-radius: 8px; background: var(--papel); text-decoration: none; }
+.icone-pdf { display: grid; place-items: center; height: 120px; background: var(--primaria-clara); border-radius: 8px; color: var(--primaria); font-weight: 600; }

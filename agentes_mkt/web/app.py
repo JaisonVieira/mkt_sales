@@ -34,7 +34,7 @@ from markdown_it import MarkdownIt
 from markupsafe import Markup
 from sqlalchemy import func, or_, select
 
-from .. import aprovacao as cx
+from .. import aprovacao as cx, arte
 from .. import perfis
 from ..ciclo import FINAIS
 from ..config import Config
@@ -161,6 +161,7 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             return ""
 
     tpl.env.filters["url_arquivo"] = url_arquivo
+    tpl.env.tests["lower_pdf"] = lambda v: str(v).lower().endswith(".pdf")
 
     @app.middleware("http")
     async def so_local(request: Request, call_next):
@@ -500,7 +501,9 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             eid = id_empresa(s, empresa)
             if eid is not None:
                 q = q.where(Aprovacao.empresa_id == eid)
-            if status != "todas":
+            if status == "aguardando":  # aprovados que ainda não saíram (agendados, atrasados, com erro, sem canal)
+                q = q.where(Aprovacao.status == "aprovada", Aprovacao.executado_em.is_(None))
+            elif status != "todas":
                 q = q.where(Aprovacao.status == status)
             itens = s.scalars(q.order_by(Aprovacao.id.desc() if status != "pendente" else Aprovacao.id).limit(200)).all()
             mapa = mapa_empresas(s)
@@ -566,10 +569,18 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             return cartao(request, aid, aviso=str(e))
         return cartao(request, aid)
 
+    @app.post("/aprovacoes/{aid}/cancelar", response_class=HTMLResponse, dependencies=protegido)
+    def aprovacao_cancelar(request: Request, aid: int):
+        try:
+            cx.cancelar(estado.amb, aid)
+        except cx.ErroAprovacao as e:
+            return cartao(request, aid, aviso=str(e))
+        return cartao(request, aid)
+
     @app.post("/aprovacoes/{aid}/executar", response_class=HTMLResponse, dependencies=protegido)
     def aprovacao_executar(request: Request, aid: int):
         try:
-            res = cx.executar_acao_aprovada(estado.amb, aid)
+            res = cx.executar_acao_aprovada(estado.amb, aid, forcar_agora=True)
         except cx.ErroAprovacao as e:
             return cartao(request, aid, aviso=str(e))
         return cartao(request, aid, aviso=res.get("mensagem") if res.get("status") != "executada" else None)
@@ -599,7 +610,81 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             "nova": False, "slug": slug, "emp": emp, "texto": emp.texto, "pendencias": perfis.pendencias(emp.texto),
             "avisos": perfis.avisos_do_texto(emp.texto, orq.conhecimento), "setores": sorted(orq.conhecimento.setores),
             "copias": perfis.copias_anteriores(config, slug), "salvo": salvo, "memorias": _memorias_empresa(slug),
-            "conexoes": estado_conexoes(slug), "conexoes_salvas": request.query_params.get("conexoes")})
+            "conexoes": estado_conexoes(slug), "conexoes_salvas": request.query_params.get("conexoes"),
+            "identidade": identidade_da_empresa(slug, emp.texto), "fotos_salvas": request.query_params.get("fotos")})
+
+    def identidade_da_empresa(slug: str, texto: str) -> dict[str, Any]:
+        ident = arte.identidade_visual(texto, config, slug)
+        fotos = [i["arquivo"] for i in arte.listar_imagens(config, slug, texto, limite=200) if i["tipo"] == "fotos"]
+        logo = None
+        if ident.logo:
+            try:
+                logo = arte.relativo(config, ident.logo)
+            except ValueError:
+                logo = None  # logotipo fora da pasta de dados: existe, mas não é servido pela página
+        return {"cores": ident.cores, "fontes": ident.fontes, "logo": logo, "logo_externo": bool(ident.logo and not logo),
+                "fotos": fotos[:60], "total_fotos": len(fotos), "banco": str(ident.banco_fotos) if ident.banco_fotos else None}
+
+    LIMITE_UPLOAD = 15 * 1024 * 1024
+
+    def _guardar_imagem(conteudo: bytes, destino_pasta: Path, nome: str, fixo: str | None = None) -> Path:
+        from io import BytesIO
+
+        from PIL import Image, UnidentifiedImageError
+
+        if len(conteudo) > LIMITE_UPLOAD:
+            raise ValueError(f"{nome}: arquivo maior que 15 MB")
+        try:
+            with Image.open(BytesIO(conteudo)) as im:
+                im.verify()
+            with Image.open(BytesIO(conteudo)) as im:
+                formato = (im.format or "").upper()
+        except (UnidentifiedImageError, OSError, SyntaxError):
+            raise ValueError(f"{nome}: não é uma imagem válida") from None
+        ext = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}.get(formato)
+        if not ext:
+            raise ValueError(f"{nome}: use PNG, JPG ou WEBP")
+        if fixo:
+            for antigo in destino_pasta.glob(f"{fixo}.*"):
+                antigo.unlink()
+            alvo = destino_pasta / f"{fixo}{ext}"
+        else:
+            alvo = destino_pasta / arte.nome_arquivo(Path(nome).stem, ext)
+        alvo.write_bytes(conteudo)
+        return alvo
+
+    @app.post("/empresas/{slug}/identidade", dependencies=protegido)
+    async def empresa_identidade(request: Request, slug: str):
+        if slug not in orq.conhecimento.empresas:
+            raise HTTPException(404)
+        form = await request.form()
+        n = 0
+        try:
+            logo = form.get("logo")
+            if logo is not None and getattr(logo, "filename", ""):
+                _guardar_imagem(await logo.read(), arte.pasta_empresa(config, slug), logo.filename, fixo="logo")
+                n += 1
+            for f in form.getlist("fotos"):
+                if getattr(f, "filename", ""):
+                    _guardar_imagem(await f.read(), arte.pasta_empresa(config, slug, "fotos"), f.filename)
+                    n += 1
+        except ValueError as e:
+            return erro(request, str(e))
+        if not n:
+            return erro(request, "Escolha o logotipo ou as fotos antes de enviar.")
+        return Response(headers={"HX-Redirect": f"/empresas/{slug}?fotos={n}#identidade"})
+
+    @app.post("/empresas/{slug}/fotos/apagar", dependencies=protegido)
+    async def empresa_foto_apagar(request: Request, slug: str):
+        if slug not in orq.conhecimento.empresas:
+            raise HTTPException(404)
+        form = await request.form()
+        pasta = arte.pasta_empresa(config, slug, "fotos").resolve()
+        alvo = (config.pasta_dados / str(form.get("arquivo") or "")).resolve()
+        if not alvo.is_relative_to(pasta) or not alvo.is_file():
+            return erro(request, "Foto não encontrada nesta empresa.")
+        alvo.unlink()
+        return Response(headers={"HX-Redirect": f"/empresas/{slug}#identidade"})
 
     def _memorias_empresa(slug: str) -> list[Memoria]:
         with sessao() as s:
@@ -699,25 +784,34 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
         return Response(headers={"HX-Redirect": f"/chat?empresa={empresa}"})
 
     # ---- conexões por empresa ---------------------------------------------------
-    CONEXOES = [  # (variável, rótulo, secreta)
-        ("PIPEDRIVE_TOKEN", "Pipedrive: token da API (Configurações pessoais → API)", True),
-        ("EMAIL_USUARIO", "E-mail: endereço da conta", False),
-        ("EMAIL_SENHA_APP", "E-mail: senha de app (no Gmail: Conta Google → Segurança → Senhas de app)", True),
-        ("EMAIL_IMAP_HOST", "E-mail: servidor IMAP (Gmail: imap.gmail.com)", False),
-        ("EMAIL_SMTP_HOST", "E-mail: servidor SMTP (vazio = deduz do IMAP; Gmail: smtp.gmail.com)", False),
-        ("EMAIL_REMETENTE", "E-mail: nome de quem envia (ex.: Clínica Valéria <contato@...>)", False),
+    from ..canais import CANAIS
+
+    GRUPOS_CONEXOES: list[tuple[str, list[tuple[str, str, bool]]]] = [  # (título, [(variável, rótulo, secreta)])
+        ("Pipedrive (CRM)", [("PIPEDRIVE_TOKEN", "Pipedrive: token da API (Configurações pessoais → API)", True)]),
+        ("E-mail", [
+            ("EMAIL_USUARIO", "E-mail: endereço da conta", False),
+            ("EMAIL_SENHA_APP", "E-mail: senha de app (no Gmail: Conta Google → Segurança → Senhas de app)", True),
+            ("EMAIL_IMAP_HOST", "E-mail: servidor IMAP (Gmail: imap.gmail.com)", False),
+            ("EMAIL_SMTP_HOST", "E-mail: servidor SMTP (vazio = deduz do IMAP; Gmail: smtp.gmail.com)", False),
+            ("EMAIL_REMETENTE", "E-mail: nome de quem envia (ex.: Clínica Valéria <contato@...>)", False)]),
+        *[(titulo, [(v.nome, v.rotulo + ("" if v.obrigatoria else " (opcional)"), v.secreta) for v in variaveis])
+          for titulo, variaveis in CANAIS.values()],
     ]
+    CONEXOES = [c for _, campos in GRUPOS_CONEXOES for c in campos]
 
     def estado_conexoes(slug: str) -> list[dict[str, Any]]:
         from ..config import nome_variavel_empresa
 
-        out = []
-        for var, rotulo, secreta in CONEXOES:
-            nome = nome_variavel_empresa(var, slug)
-            valor = os.environ.get(nome, "").strip()
-            out.append({"var": var, "nome": nome, "rotulo": rotulo, "secreta": secreta, "preenchida": bool(valor),
-                        "valor": "" if secreta else valor})
-        return out
+        grupos = []
+        for titulo, campos in GRUPOS_CONEXOES:
+            itens = []
+            for var, rotulo, secreta in campos:
+                nome = nome_variavel_empresa(var, slug)
+                valor = os.environ.get(nome, "").strip()
+                itens.append({"var": var, "nome": nome, "rotulo": rotulo, "secreta": secreta, "preenchida": bool(valor),
+                              "valor": "" if secreta else valor})
+            grupos.append({"titulo": titulo, "campos": itens, "algum": any(i["preenchida"] for i in itens)})
+        return grupos
 
     @app.post("/empresas/{slug}/conexoes", dependencies=protegido)
     async def empresa_conexoes(request: Request, slug: str):
@@ -765,6 +859,17 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             linhas.append(f"✅ E-mail: entrou em {conta_e.usuario} ({conta_e.imap_host}); envio por {conta_e.smtp_host or '?'} só após aprovação")
         except ErroEmail as e:
             linhas.append(("⚪ " if "não configurado" in str(e) else "❌ ") + f"E-mail: {e}")
+        from ..canais import ErroCanal, canal_configurado, linkedin, meta, whatsapp, wordpress
+
+        for canal, modulo in (("whatsapp", whatsapp), ("meta", meta), ("linkedin", linkedin), ("wordpress", wordpress)):
+            titulo = CANAIS[canal][0]
+            if not canal_configurado(canal, slug):
+                linhas.append(f"⚪ {titulo}: não configurado")
+                continue
+            try:
+                linhas.append(f"✅ {titulo}: {modulo.testar(config, slug)}")
+            except ErroCanal as e:
+                linhas.append(f"❌ {titulo}: {e}")
         return HTMLResponse("<ul class='teste-conexao'>" + "".join(f"<li>{Markup.escape(l)}</li>" for l in linhas) + "</ul>")
 
     # ---- custos --------------------------------------------------------------
@@ -776,15 +881,15 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             por_empresa = s.execute(
                 select(LogExecucao.empresa_id, func.sum(LogExecucao.custo_usd),
                        func.sum(LogExecucao.tokens_entrada + LogExecucao.tokens_saida), func.count(LogExecucao.id))
-                .where(LogExecucao.criado_em >= desde, LogExecucao.tipo == "llm").group_by(LogExecucao.empresa_id)).all()
+                .where(LogExecucao.criado_em >= desde, LogExecucao.tipo.in_(("llm", "imagem"))).group_by(LogExecucao.empresa_id)).all()
             por_agente = s.execute(
                 select(LogExecucao.agente, LogExecucao.nome, func.sum(LogExecucao.custo_usd),
                        func.sum(LogExecucao.tokens_entrada + LogExecucao.tokens_saida), func.count(LogExecucao.id))
-                .where(LogExecucao.criado_em >= desde, LogExecucao.tipo == "llm")
+                .where(LogExecucao.criado_em >= desde, LogExecucao.tipo.in_(("llm", "imagem")))
                 .group_by(LogExecucao.agente, LogExecucao.nome).order_by(func.sum(LogExecucao.custo_usd).desc())).all()
             por_dia = s.execute(
                 select(func.date(LogExecucao.criado_em), func.sum(LogExecucao.custo_usd))
-                .where(LogExecucao.criado_em >= desde, LogExecucao.tipo == "llm")
+                .where(LogExecucao.criado_em >= desde, LogExecucao.tipo.in_(("llm", "imagem")))
                 .group_by(func.date(LogExecucao.criado_em)).order_by(func.date(LogExecucao.criado_em).desc())).all()
             hoje = agora().replace(hour=0, minute=0, second=0, microsecond=0)
             tokens_hoje = dict(s.execute(
@@ -807,6 +912,8 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
         return pagina(request, "sistema.html", {
             "rel": rel, "trabalhadores": vivos, "raiz": config.raiz, "instalacao": config.instalacao,
             "chave_anthropic": bool(os.environ.get("ANTHROPIC_API_KEY", "").strip()), "chave_salva": chave,
+            "chave_imagens": bool(os.environ.get("OPENAI_API_KEY", "").strip()),
+            "provedor_imagem": str((config.dados.get("artes") or {}).get("provedor_imagem", "nenhum")),
             "autonomia": cx.autonomia_ligada(config),
             "pode_desligar": estado.servidor is not None})
 
@@ -814,13 +921,16 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
     async def sistema_chave(request: Request):
         form = await request.form()
         valor = str(form.get("valor") or "").strip()
+        nome = str(form.get("nome") or "ANTHROPIC_API_KEY")
+        if nome not in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+            return erro(request, "Chave desconhecida.")
         if not valor:
             return erro(request, "Cole a chave no campo.")
         try:
-            gravar_variavel_env(config.instalacao / ".env", "ANTHROPIC_API_KEY", valor)
+            gravar_variavel_env(config.instalacao / ".env", nome, valor)
         except ValueError as e:
             return erro(request, str(e))
-        os.environ["ANTHROPIC_API_KEY"] = valor
+        os.environ[nome] = valor
         orq.executor.fabrica._cache.pop("anthropic", None)  # próximo uso cria o cliente com a chave nova
         return Response(headers={"HX-Redirect": "/sistema?chave=1"})
 

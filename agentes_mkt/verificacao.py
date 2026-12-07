@@ -187,11 +187,15 @@ def verificar(config: Config, rede: bool = False) -> Relatorio:
         faltam = _secoes_faltando(emp.texto, modelo_perfil)
         if faltam:
             r.add(AVISO, S, f"{rotulo}: seções do modelo ausentes no perfil: {', '.join(faltam)}")
+        from .canais import canal_configurado
         from .correio import email_configurado
         from .crm import crm_configurado
 
-        conexoes = [n for n, ok in (("Pipedrive", crm_configurado(slug)), ("e-mail", email_configurado(slug))) if ok]
-        faltam_con = [n for n, ok in (("Pipedrive", crm_configurado(slug)), ("e-mail", email_configurado(slug))) if not ok]
+        estados = [("Pipedrive", crm_configurado(slug)), ("e-mail", email_configurado(slug)),
+                   ("WhatsApp", canal_configurado("whatsapp", slug)), ("Instagram/Facebook", canal_configurado("meta", slug)),
+                   ("LinkedIn", canal_configurado("linkedin", slug)), ("site", canal_configurado("wordpress", slug))]
+        conexoes = [n for n, ok in estados if ok]
+        faltam_con = [n for n, ok in estados if not ok]
         if conexoes:
             r.add(OK, S, f"{rotulo}: conectado a {', '.join(conexoes)}")
         if faltam_con:
@@ -234,6 +238,27 @@ def verificar(config: Config, rede: bool = False) -> Relatorio:
 
     if rede:
         _verificar_rede(c, provedores, r)
+
+    # --- Artes ---------------------------------------------------------------
+    S = "Artes"
+    from .canais.imagens import opcoes as opcoes_imagem
+
+    prov_img = str(opcoes_imagem(c)["provedor_imagem"]).lower()
+    if prov_img in ("", "nenhum", "none", "desligado"):
+        r.add(INFO, S, "geração de imagem por IA desligada: o ART compõe as artes com fotos reais e as cores da marca")
+    elif prov_img != "openai":
+        r.add(ERRO, S, f"artes.provedor_imagem '{prov_img}' desconhecido (use nenhum ou openai)")
+    elif not os.environ.get("OPENAI_API_KEY", "").strip():
+        r.add(AVISO, S, "artes.provedor_imagem = openai, mas falta OPENAI_API_KEY (tela Sistema)")
+    else:
+        r.add(OK, S, f"imagens por IA: openai ({opcoes_imagem(c)['modelo_imagem']})")
+    try:
+        from PIL import features
+
+        r.add(OK if features.check("freetype2") else AVISO, S,
+              "Pillow com fontes TrueType" if features.check("freetype2") else "Pillow sem FreeType: textos das artes ficam simples")
+    except ImportError:
+        r.add(ERRO, S, "Pillow não instalado (rode uv sync)")
 
     # --- Banco --------------------------------------------------------------
     S = "Banco"

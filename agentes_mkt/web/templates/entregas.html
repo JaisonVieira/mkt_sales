@@ -15,7 +15,7 @@
 <div class="grade">
 {% for i in itens %}
   <a class="cartao-entrega" href="/entregas/{{ i.e.id }}">
-    {% if i.e.anexos %}<img src="{{ i.e.anexos[0]|url_arquivo }}" alt="" loading="lazy">{% endif %}
+    {% set imgs = (i.e.anexos or [])|reject("lower_pdf")|list %}{% if imgs %}<img src="{{ imgs[0]|url_arquivo }}" alt="" loading="lazy">{% elif i.e.anexos %}<div class="icone-pdf">📄 PDF</div>{% endif %}
     <div class="linha1"><b>{{ i.t.agente }}</b> · {{ i.e.tipo }} · v{{ i.e.versao }}</div>
     <div class="titulo">{{ i.t.titulo }}</div>
     <div class="trecho">{{ i.e.conteudo[:220] }}{% if i.e.conteudo|length > 220 %}…{% endif %}</div>

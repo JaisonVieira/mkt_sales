@@ -33,16 +33,44 @@
   </aside>
 </div>
 {% if not nova %}
+<section id="identidade" class="caixa identidade">
+  <h2>Identidade visual</h2>
+  <p class="dica">O Diretor de Arte (ART) usa estas cores, fontes, logotipo e fotos nas artes desta empresa. Cores e fontes vêm do perfil acima (seção 6); logotipo e fotos você envia aqui. Fotos reais primeiro: imagem gerada por IA é só ilustrativa.</p>
+  {% if fotos_salvas %}<div class="aviso ok">{{ fotos_salvas }} arquivo(s) recebido(s).</div>{% endif %}
+  <div class="identidade-resumo">
+    <div><b>Cores</b> {% for c in identidade.cores %}<span class="amostra" style="background: {{ c }}" title="{{ c }}"></span> <code>{{ c }}</code> {% else %}<span class="meta">não informadas no perfil (linha "Cores (hex)")</span>{% endfor %}</div>
+    <div><b>Fontes</b> {{ identidade.fontes|join(', ') if identidade.fontes else '— (usa Arial)' }}</div>
+    <div><b>Logotipo</b> {% if identidade.logo %}<img class="logo-mini" src="{{ identidade.logo|url_arquivo }}" alt="logotipo">{% elif identidade.logo_externo %}arquivo do perfil (fora da pasta de dados){% else %}<span class="meta">não enviado</span>{% endif %}</div>
+    {% if identidade.banco %}<div><b>Banco de fotos do perfil</b> <code>{{ identidade.banco }}</code></div>{% endif %}
+  </div>
+  <form hx-post="/empresas/{{ slug }}/identidade" hx-encoding="multipart/form-data" class="envio-arquivos">
+    <label>Logotipo (PNG com fundo transparente, de preferência) <input type="file" name="logo" accept="image/png,image/jpeg,image/webp"></label>
+    <label>Fotos reais (equipe, local, produto, bastidores), uma ou várias <input type="file" name="fotos" accept="image/png,image/jpeg,image/webp" multiple></label>
+    <div class="acoes"><button type="submit">Enviar</button></div>
+  </form>
+  {% if identidade.fotos %}
+  <h3>Fotos ({{ identidade.total_fotos }})</h3>
+  <div class="galeria-fotos">
+    {% for f in identidade.fotos %}<figure><img src="{{ f|url_arquivo }}" alt="" loading="lazy">
+      <button class="mini perigo" hx-post="/empresas/{{ slug }}/fotos/apagar" hx-vals='{"arquivo": "{{ f }}"}' hx-confirm="Apagar esta foto?" title="apagar">✕</button></figure>{% endfor %}
+  </div>
+  {% endif %}
+</section>
 <section id="conexoes" class="caixa conexoes">
   <h2>Conexões desta empresa</h2>
   <p class="dica">Ficam só no arquivo .env da pasta de dados desta máquina (nunca no GitHub). Campos secretos não são mostrados de volta: deixe em branco para manter o que já está salvo. Cada empresa usa só as suas conexões.</p>
   {% if conexoes_salvas %}<div class="aviso ok">Conexões salvas ({{ conexoes_salvas }} alteração(ões)).</div>{% endif %}
   <form hx-post="/empresas/{{ slug }}/conexoes" autocomplete="off">
-    {% for c in conexoes %}
-    <label>{{ c.rotulo }} {% if c.preenchida %}<span class="etiqueta">✓ salvo</span>{% endif %}
-      <input name="{{ c.var }}" {% if c.secreta %}type="password" placeholder="{{ '•••••• (deixe em branco para manter)' if c.preenchida else '' }}"{% else %}value="{{ c.valor }}"{% endif %} autocomplete="off">
-      <small class="meta">{{ c.nome }}{% if c.preenchida %} · <label class="inline"><input type="checkbox" name="limpar_{{ c.var }}" value="1"> apagar</label>{% endif %}</small>
-    </label>
+    {% for g in conexoes %}
+    <details class="grupo-conexao" {{ 'open' if g.algum or loop.first }}>
+      <summary>{{ g.titulo }} {% if g.algum %}<span class="etiqueta">✓ configurado</span>{% else %}<span class="meta">não configurado</span>{% endif %}</summary>
+      {% for c in g.campos %}
+      <label>{{ c.rotulo }} {% if c.preenchida %}<span class="etiqueta">✓ salvo</span>{% endif %}
+        <input name="{{ c.var }}" {% if c.secreta %}type="password" placeholder="{{ '•••••• (deixe em branco para manter)' if c.preenchida else '' }}"{% else %}value="{{ c.valor }}"{% endif %} autocomplete="off">
+        <small class="meta">{{ c.nome }}{% if c.preenchida %} · <label class="inline"><input type="checkbox" name="limpar_{{ c.var }}" value="1"> apagar</label>{% endif %}</small>
+      </label>
+      {% endfor %}
+    </details>
     {% endfor %}
     <div class="acoes">
       <button type="submit">Salvar conexões</button>
@@ -50,7 +78,7 @@
     </div>
   </form>
   <div id="teste-conexao"></div>
-  <p class="dica">Envio de e-mail só acontece depois que você aprova na Caixa de Aprovação.</p>
+  <p class="dica">E-mail, WhatsApp, posts e publicação no site só saem depois que você aprova na Caixa de Aprovação. WhatsApp só pela API oficial (nunca pelo WhatsApp Web).</p>
 </section>
 {% endif %}
 <script>
