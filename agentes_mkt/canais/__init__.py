@@ -23,6 +23,50 @@ class ErroCanal(Exception):
         self.status = status
 
 
+# Onde o arquivo da imagem pode vir num post: "imagem" (uma) ou "imagens"/"slides"/"carrossel" (várias).
+CHAVES_IMAGEM = ("imagem", "imagens", "slides", "carrossel", "arte", "artes")
+MAX_CARROSSEL = {"instagram": 10, "facebook": 10, "linkedin": 20}
+
+
+def imagens_do_corpo(corpo: dict[str, Any] | None) -> list[tuple[str, str]]:
+    """Lista (arquivo, texto alternativo) na ordem dos slides. Aceita lista de arquivos, lista de
+    {ordem, arquivo, alt_text} e também essa lista escrita como texto JSON (como alguns agentes fazem)."""
+    import json
+
+    corpo = corpo if isinstance(corpo, dict) else {}
+    alt_geral = str(corpo.get("texto_alternativo") or "")
+    itens: list[tuple[float, str, str]] = []
+    for chave in CHAVES_IMAGEM:
+        v = corpo.get(chave)
+        if isinstance(v, str) and v.strip().startswith(("[", "{")):
+            try:
+                v = json.loads(v)
+            except ValueError:
+                pass
+        if isinstance(v, dict):
+            v = v.get("slides") or v.get("imagens") or [v]
+        for i, item in enumerate(v if isinstance(v, list) else [v] if v else []):
+            if isinstance(item, str) and item.strip():
+                itens.append((len(itens), item.strip(), ""))
+            elif isinstance(item, dict):
+                arq = next((str(item[k]) for k in ("arquivo", "imagem", "caminho", "path") if item.get(k)), "")
+                alt = str(item.get("alt_text") or item.get("texto_alternativo") or item.get("alt") or "")
+                if arq:
+                    try:
+                        ordem = float(item.get("ordem", len(itens)))
+                    except (TypeError, ValueError):
+                        ordem = len(itens)
+                    itens.append((ordem, arq.strip(), alt))
+        if itens:
+            break
+    vistos, saida = set(), []
+    for _, arq, alt in sorted(itens, key=lambda t: t[0]):
+        if arq not in vistos:
+            vistos.add(arq)
+            saida.append((arq, alt or (alt_geral if len(itens) == 1 else "")))
+    return saida
+
+
 # Testes trocam por httpx.MockTransport. Recebe (servico, slug).
 fabrica_transporte: Callable[[str, str], httpx.BaseTransport | None] = lambda servico, slug: None  # noqa: E731
 

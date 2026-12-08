@@ -52,7 +52,7 @@ STATUS_ROTULO = {
 }
 COLUNAS_QUADRO = ["pendente", "executando", "aguardando_revisao", "aguardando_aprovacao", "concluida", "falhou", "cancelada"]
 CAMPOS_HORARIO = ("horario", "quando", "agendar_para", "data_hora", "data")
-CAMPOS_IMAGEM = ("imagem", "imagens", "arte", "artes", "anexos", "midia")
+CAMPOS_IMAGEM = ("imagem", "imagens", "slides", "carrossel", "arte", "artes", "anexos", "midia")
 
 
 # --------------------------------------------------------------------------- utilidades
@@ -479,8 +479,10 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
         horario = next((str(p[c]) for c in CAMPOS_HORARIO if p.get(c)), None)
         if isinstance(corpo, dict):
             horario = horario or next((str(corpo[c]) for c in CAMPOS_HORARIO if corpo.get(c)), None)
-        imagens: list[str] = []
-        for fonte in (p, corpo if isinstance(corpo, dict) else {}):
+        from ..canais import imagens_do_corpo
+
+        imagens: list[str] = [arq for arq, _ in imagens_do_corpo(corpo)]  # uma imagem ou os slides, na ordem
+        for fonte in (p, {} if imagens else corpo if isinstance(corpo, dict) else {}):
             for c in CAMPOS_IMAGEM:
                 v = fonte.get(c)
                 for item in (v if isinstance(v, list) else [v] if v else []):
@@ -499,8 +501,9 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             if atual_m is not None:
                 diff = "\n".join(difflib.unified_diff(atual_m.conteudo.splitlines(), str(p.get("conteudo") or "").splitlines(),
                                                       "atual", "proposto", lineterm="", n=1))
-        url_imagem = [u for u in map(url_arquivo, imagens) if u]
-        return {"a": a, "p": p, "corpo": corpo, "horario": horario, "imagens": url_imagem, "diff": diff,
+        url_imagem = list(dict.fromkeys(u for u in map(url_arquivo, imagens) if u))
+        slides = [u for u in url_imagem if not u.lower().endswith(".pdf")]
+        return {"a": a, "p": p, "corpo": corpo, "horario": horario, "imagens": url_imagem, "slides": slides, "diff": diff,
                 "empresa": empresas.get(a.empresa_id), "campos": cx.campos_editaveis(a)}
 
     @app.get("/aprovacoes", response_class=HTMLResponse)

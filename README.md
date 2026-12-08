@@ -208,6 +208,9 @@ Tudo de uma empresa fica em `<pasta de dados>/arte/<empresa>/`: `fotos/` (banco 
   no horário **se o sistema estiver aberto**. Se estava desligado e passou mais de 2 h
   (`canais.tolerancia_atraso_h`), o post **não sai sozinho**: aparece "atrasado" com o botão *Publicar agora*.
   Qualquer item aprovado que ainda não saiu pode ser **cancelado**.
+- **Carrossel:** `redes_agendar_post` com `imagens` (arquivos na ordem dos slides): 2 a 10 no Instagram e no
+  Facebook, até 20 no LinkedIn. A Caixa de Aprovação mostra os slides numerados, na ordem em que vão sair; as
+  imagens não são editáveis ali (para trocar um slide, rejeite e peça a arte nova).
 - Instagram exige a imagem num endereço público: o sistema envia a arte aprovada para a página do Facebook
   da empresa como foto **não publicada** e usa o endereço dela.
 - Versões das APIs em `config.yaml` → `canais` (`meta_api_versao`, `linkedin_versao`). Se o LinkedIn recusar a

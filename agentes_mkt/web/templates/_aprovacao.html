@@ -45,7 +45,10 @@
       <pre class="fiel">{{ i.corpo if i.corpo is string else i.corpo|json }}</pre>
     {% else %}<p class="aviso">O agente não informou o conteúdo exato desta ação. Rejeite e peça para refazer, ou edite.</p>
     {% endif %}
-    {% for img in i.imagens %}{% if img.lower().endswith(".pdf") %}<p><a class="arquivo-pdf" href="{{ img }}" target="_blank">📄 {{ img.split("/")[-1] }}</a></p>{% else %}<img class="arte" src="{{ img }}" alt="arte" loading="lazy">{% endif %}{% endfor %}
+    {% set slides = i.slides %}
+    {% if slides|length > 1 %}<div class="campo"><span>Carrossel</span> <b>{{ slides|length }} slides, nesta ordem</b></div>
+    <div class="carrossel">{% for img in slides %}<figure><img class="arte" src="{{ img }}" alt="slide {{ loop.index }}" loading="lazy"><figcaption>{{ loop.index }}</figcaption></figure>{% endfor %}</div>{% endif %}
+    {% for img in i.imagens if not (slides|length > 1 and img in slides) %}{% if img.lower().endswith(".pdf") %}<p><a class="arquivo-pdf" href="{{ img }}" target="_blank">📄 {{ img.split("/")[-1] }}</a></p>{% else %}<img class="arte" src="{{ img }}" alt="arte" loading="lazy">{% endif %}{% endfor %}
     {% if a.payload_original %}<details><summary>ver o que o agente tinha proposto</summary><pre>{{ a.payload_original|json }}</pre></details>{% endif %}
     {% if a.comentario_usuario %}<p class="contexto">📝 {{ a.comentario_usuario }}</p>{% endif %}
     {% if a.resultado_execucao %}<p class="meta">Execução: {{ a.resultado_execucao.status }}{% if a.resultado_execucao.mensagem %} — {{ a.resultado_execucao.mensagem }}{% endif %}</p>{% endif %}

@@ -76,46 +76,62 @@ def whatsapp_preparar_mensagem(ctx: Contexto, para: str, texto: str = "", modelo
 @ferramenta(
     "redes_agendar_post",
     "Prepara (NÃO publica) um post de Instagram, Facebook ou LinkedIn com a arte da empresa desta tarefa e, se quiser, "
-    "um horário. Confere legenda, limites e imagem. Devolve a ação para incluir em acoes_externas_propostas; só é "
-    "publicado depois da aprovação do Jaison (no horário, se houver).",
+    "um horário. Uma imagem: 'imagem'. CARROSSEL: 'imagens' com os arquivos na ordem dos slides (2 a 10 no Instagram "
+    "e no Facebook, até 20 no LinkedIn) e, se quiser, 'textos_alternativos' na mesma ordem. Confere legenda, limites e "
+    "imagens. Devolve a ação para incluir em acoes_externas_propostas; só é publicado depois da aprovação do Jaison "
+    "(no horário, se houver). Horário: só AAAA-MM-DD HH:MM; se a data for decisão do Jaison, deixe vazio.",
     {"rede": {"type": "string", "enum": list(ACAO_POR_REDE)},
      "legenda": {"type": "string", "description": "texto final do post (já revisado)"},
      "imagem": {"type": "string", "description": "arquivo da arte (compor_arte / arte_listar_imagens)"},
+     "imagens": {"type": "array", "items": {"type": "string"}, "description": "carrossel: arquivos na ordem dos slides"},
+     "textos_alternativos": {"type": "array", "items": {"type": "string"}, "description": "descrição de cada slide, na ordem"},
      "horario": {"type": "string", "description": "AAAA-MM-DD HH:MM (hora local); vazio = ao aprovar"},
      "texto_alternativo": {"type": "string", "description": "descrição da imagem para acessibilidade"},
      "motivo": {"type": "string"}},
     ["rede", "legenda"],
 )
 def redes_agendar_post(ctx: Contexto, rede: str, legenda: str, imagem: str | None = None, horario: str | None = None,
-                       texto_alternativo: str = "", motivo: str | None = None) -> str:
+                       texto_alternativo: str = "", motivo: str | None = None, imagens: list[str] | None = None,
+                       textos_alternativos: list[str] | None = None) -> str:
+    from ..canais import MAX_CARROSSEL
+
     slug = _slug(ctx)
     perfil = ctx.conhecimento.empresa(slug).texto
-    caminho_rel = None
-    if imagem:
+    pedidas = [str(i) for i in (imagens or []) if str(i).strip()] or ([imagem] if imagem else [])
+    if len(pedidas) > MAX_CARROSSEL[rede]:
+        raise ErroFerramenta(f"{rede} aceita no máximo {MAX_CARROSSEL[rede]} imagens num post ({len(pedidas)} pedidas)")
+    rels: list[str] = []
+    for pedida in pedidas:
         try:
-            arq = arte.resolver_arquivo(ctx.config, slug, imagem, perfil)
+            arq = arte.resolver_arquivo(ctx.config, slug, pedida, perfil)
         except arte.ErroArte as e:
-            raise ErroFerramenta(str(e)) from e
+            raise ErroFerramenta(f"{pedida}: {e}") from e
         pasta = arte.pasta_empresa(ctx.config, slug).resolve()
         if not arq.is_relative_to(pasta):  # foto do banco externo: copia para a pasta da empresa
             copia = arte.pasta_empresa(ctx.config, slug, "pecas") / arte.nome_arquivo(arq.stem, arq.suffix.lower())
             shutil.copy2(arq, copia)
             arq = copia
-        caminho_rel = arte.relativo(ctx.config, arq)
-        if caminho_rel not in ctx.arquivos:
-            ctx.arquivos.append(caminho_rel)
+        rel = arte.relativo(ctx.config, arq)
+        if rel not in rels:
+            rels.append(rel)
+        if rel not in ctx.arquivos:
+            ctx.arquivos.append(rel)
     corpo = {"legenda": legenda.strip()} if rede != "linkedin" else {"texto": legenda.strip()}
     try:
         if rede == "instagram":
-            meta.validar_instagram(corpo, caminho_rel is not None)
+            meta.validar_instagram(corpo, len(rels))
         elif rede == "facebook":
-            meta.validar_facebook(corpo, caminho_rel is not None)
+            meta.validar_facebook(corpo, len(rels))
         else:
-            linkedin.validar(corpo)
+            linkedin.validar(corpo, len(rels))
     except ErroCanal as e:
         raise ErroFerramenta(str(e)) from e
-    if caminho_rel:
-        corpo["imagem"] = caminho_rel
+    if len(rels) == 1:
+        corpo["imagem"] = rels[0]
+    elif rels:
+        alts = [str(t) for t in (textos_alternativos or [])]
+        corpo["slides"] = [{"ordem": n + 1, "arquivo": r, **({"alt_text": alts[n]} if n < len(alts) and alts[n] else {})}
+                           for n, r in enumerate(rels)]
     if texto_alternativo.strip():
         corpo["texto_alternativo"] = texto_alternativo.strip()
     quando = _horario(horario)
@@ -124,7 +140,8 @@ def redes_agendar_post(ctx: Contexto, rede: str, legenda: str, imagem: str | Non
     aviso = "" if canal_configurado(CANAL_POR_REDE[rede], slug) else (
         f"\n⚠️ {rede.capitalize()} desta empresa ainda não está conectado: pode ser aprovado, mas só publica quando a "
         "conexão for configurada.")
-    return (f"Post conferido (não publicado). Inclua em acoes_externas_propostas exatamente:\n"
+    tipo = f"Carrossel com {len(rels)} slides conferido" if len(rels) > 1 else "Post conferido"
+    return (f"{tipo} (não publicado). Inclua em acoes_externas_propostas exatamente:\n"
             f"{_acao(ACAO_POR_REDE[rede], rede, corpo, motivo)}{aviso}")
 
 

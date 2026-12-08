@@ -188,3 +188,8 @@ details.ajuda { margin-top: 1rem; }
 .etiqueta.auto { background: #fdebd6; color: #8a4b0c; font-weight: normal; }
 div.fiel.md { background: #fbfaf7; border: 1px dashed var(--linha); border-radius: 6px; padding: .6rem .9rem; }
 @media (max-width: 800px) { .duas-colunas { grid-template-columns: 1fr; } }
+.carrossel { display: flex; gap: .6rem; overflow-x: auto; padding-bottom: .4rem; scroll-snap-type: x mandatory; }
+.carrossel figure { margin: 0; flex: 0 0 auto; width: 220px; scroll-snap-align: start; position: relative; }
+.carrossel img.arte { max-width: 220px; margin: 0; }
+.carrossel figcaption { position: absolute; top: .35rem; left: .35rem; background: rgba(0,0,0,.65); color: #fff;
+  font-size: .8rem; border-radius: 999px; min-width: 1.5rem; text-align: center; padding: .05rem .4rem; }

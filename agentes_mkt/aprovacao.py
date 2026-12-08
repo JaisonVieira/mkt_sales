@@ -80,7 +80,8 @@ _ROTULOS = {"motivo_perda": "Motivo da perda (vai para o CRM)", "cc": "Cópia (c
             "quando": "Horário", "titulo": "Título", "mensagem": "Mensagem", "modelo": "Modelo aprovado do WhatsApp",
             "resumo": "Resumo", "texto_alternativo": "Descrição da imagem (acessibilidade)"}
 _NAO_EDITAVEIS = {"motivo", "tarefa_id", "agente", "ordem_id", "setor", "arquivo", "novo"}
-_NAO_EDITAVEIS_DENTRO = {"tipo", "id", "negocio_id", "manter_id", "em_resposta_a", "imagem", "post_id", "idioma"}
+_NAO_EDITAVEIS_DENTRO = {"tipo", "id", "negocio_id", "manter_id", "em_resposta_a", "post_id", "idioma",
+                         "imagem", "imagens", "slides", "carrossel", "arte", "artes"}  # imagens: só trocando a arte
 
 
 def campos_editaveis(a: Aprovacao) -> list[Campo]:
@@ -210,17 +211,20 @@ def _exec_crm(amb: Ambiente, a: Aprovacao) -> dict[str, Any]:
     return {"status": "executada", "mensagem": msg}
 
 
-def _imagem_do_item(amb: Ambiente, a: Aprovacao, slug: str) -> Path | None:
-    """A imagem aprovada, conferida: só da pasta de artes da empresa DO ITEM."""
+def _imagens_do_item(amb: Ambiente, a: Aprovacao, slug: str) -> tuple[list[Path], list[str]]:
+    """As imagens aprovadas (uma ou carrossel, na ordem dos slides) e seus textos alternativos, conferidas:
+    só da pasta de artes da empresa DO ITEM."""
     from .arte import ErroArte, resolver_arquivo
+    from .canais import imagens_do_corpo
 
-    img = _corpo(a.payload_json).get("imagem")
-    if not img:
-        return None
-    try:
-        return resolver_arquivo(amb.config, slug, str(img))
-    except ErroArte as e:
-        raise ErroAprovacao(f"imagem: {e}") from e
+    caminhos, alts = [], []
+    for arq, alt in imagens_do_corpo(_corpo(a.payload_json)):
+        try:
+            caminhos.append(resolver_arquivo(amb.config, slug, arq))
+        except ErroArte as e:
+            raise ErroAprovacao(f"imagem: {e}") from e
+        alts.append(alt)
+    return caminhos, alts
 
 
 def _validar_canal(amb: Ambiente, a: Aprovacao) -> None:
@@ -233,11 +237,10 @@ def _validar_canal(amb: Ambiente, a: Aprovacao) -> None:
         if a.acao_externa == "enviar_whatsapp":
             whatsapp.validar(str(p.get("destino") or ""), c)
         elif a.acao_externa in ("publicar_instagram", "publicar_facebook"):
-            tem = _imagem_do_item(amb, a, slug) is not None
-            (meta.validar_instagram if a.acao_externa == "publicar_instagram" else meta.validar_facebook)(c, tem)
+            n = len(_imagens_do_item(amb, a, slug)[0])
+            (meta.validar_instagram if a.acao_externa == "publicar_instagram" else meta.validar_facebook)(c, n)
         elif a.acao_externa == "publicar_linkedin":
-            _imagem_do_item(amb, a, slug)
-            linkedin.validar(c)
+            linkedin.validar(c, len(_imagens_do_item(amb, a, slug)[0]))
         elif a.acao_externa == "publicar_site":
             wordpress.validar(c)
         if c.get("horario"):
@@ -262,11 +265,12 @@ def _exec_canal(amb: Ambiente, a: Aprovacao) -> dict[str, Any]:
         if a.acao_externa == "enviar_whatsapp":
             return whatsapp.enviar(amb.config, slug, str(p.get("destino") or ""), c)
         if a.acao_externa == "publicar_instagram":
-            return meta.publicar_instagram(amb.config, slug, c, _imagem_do_item(amb, a, slug))
+            return meta.publicar_instagram(amb.config, slug, c, _imagens_do_item(amb, a, slug)[0])
         if a.acao_externa == "publicar_facebook":
-            return meta.publicar_facebook(amb.config, slug, c, _imagem_do_item(amb, a, slug))
+            return meta.publicar_facebook(amb.config, slug, c, _imagens_do_item(amb, a, slug)[0])
         if a.acao_externa == "publicar_linkedin":
-            return linkedin.publicar(amb.config, slug, c, _imagem_do_item(amb, a, slug))
+            imgs, alts = _imagens_do_item(amb, a, slug)
+            return linkedin.publicar(amb.config, slug, c, imgs, alts)
         if a.acao_externa == "publicar_site":
             quando = interpretar_horario(c.get("horario"))
             corpo = dict(c)

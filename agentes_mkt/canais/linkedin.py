@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ..config import Config
-from . import ErroCanal, checar, cliente, credenciais, opcoes, rede
+from . import MAX_CARROSSEL, ErroCanal, checar, cliente, credenciais, opcoes, rede
 
 LIMITE_TEXTO = 3000
 RE_AUTOR = re.compile(r"^urn:li:(organization|person):[A-Za-z0-9_-]+$")
@@ -30,7 +30,9 @@ def escapar(texto: str) -> str:
     return "".join(partes)
 
 
-def validar(corpo: dict[str, Any]) -> None:
+def validar(corpo: dict[str, Any], n_imagens: int = 0) -> None:
+    if n_imagens > MAX_CARROSSEL["linkedin"]:
+        raise ErroCanal(f"post do LinkedIn aceita no máximo {MAX_CARROSSEL['linkedin']} imagens ({n_imagens} enviadas)")
     texto = str(corpo.get("texto") or corpo.get("legenda") or "")
     if not texto.strip():
         raise ErroCanal("post de LinkedIn sem texto")
@@ -44,28 +46,39 @@ def _cli(config: Config, slug: str, token: str):
         "X-Restli-Protocol-Version": "2.0.0"}, timeout=120)
 
 
-def publicar(config: Config, slug: str, corpo: dict[str, Any], imagem: Path | None) -> dict[str, Any]:
-    validar(corpo)
+def _enviar_imagem(c, autor: str, imagem: Path) -> str:
+    ini = checar(rede(c.post, "LinkedIn", "/rest/images", params={"action": "initializeUpload"},
+                      json={"initializeUploadRequest": {"owner": autor}}), "LinkedIn")
+    valor = ini.get("value") or {}
+    if not valor.get("uploadUrl") or not valor.get("image"):
+        raise ErroCanal("o LinkedIn não devolveu o endereço para enviar a imagem")
+    checar(rede(c.put, "LinkedIn", valor["uploadUrl"], content=imagem.read_bytes(),
+                headers={"Content-Type": "application/octet-stream"}), "LinkedIn")
+    return valor["image"]
+
+
+def publicar(config: Config, slug: str, corpo: dict[str, Any], imagens: Path | list[Path] | None,
+             textos_alt: list[str] | None = None) -> dict[str, Any]:
+    imgs = list(imagens) if isinstance(imagens, (list, tuple)) else [imagens] if imagens else []
+    validar(corpo, len(imgs))
     cred = credenciais("linkedin", slug)
     autor = cred["LINKEDIN_AUTOR"].strip()
     if not RE_AUTOR.match(autor):
         raise ErroCanal(f"autor do LinkedIn inválido: {autor!r} (use urn:li:organization:<id> ou urn:li:person:<id>)")
     texto = str(corpo.get("texto") or corpo.get("legenda") or "").strip()
+    alts = list(textos_alt or []) + [""] * len(imgs)
     post: dict[str, Any] = {
         "author": autor, "commentary": escapar(texto), "visibility": "PUBLIC",
         "distribution": {"feedDistribution": "MAIN_FEED", "targetEntities": [], "thirdPartyDistributionChannels": []},
         "lifecycleState": "PUBLISHED", "isReshareDisabledByAuthor": False,
     }
     with _cli(config, slug, cred["LINKEDIN_TOKEN"]) as c:
-        if imagem:
-            ini = checar(rede(c.post, "LinkedIn", "/rest/images", params={"action": "initializeUpload"},
-                              json={"initializeUploadRequest": {"owner": autor}}), "LinkedIn")
-            valor = ini.get("value") or {}
-            if not valor.get("uploadUrl") or not valor.get("image"):
-                raise ErroCanal("o LinkedIn não devolveu o endereço para enviar a imagem")
-            checar(rede(c.put, "LinkedIn", valor["uploadUrl"], content=imagem.read_bytes(),
-                        headers={"Content-Type": "application/octet-stream"}), "LinkedIn")
-            post["content"] = {"media": {"id": valor["image"], "altText": str(corpo.get("texto_alternativo") or "")[:300]}}
+        urns = [_enviar_imagem(c, autor, i) for i in imgs]
+        if len(urns) == 1:
+            alt = alts[0] or str(corpo.get("texto_alternativo") or "")
+            post["content"] = {"media": {"id": urns[0], "altText": alt[:300]}}
+        elif urns:
+            post["content"] = {"multiImage": {"images": [{"id": u, "altText": a[:300]} for u, a in zip(urns, alts)]}}
         r = rede(c.post, "LinkedIn", "/rest/posts", json=post)
         try:
             checar(r, "LinkedIn")
