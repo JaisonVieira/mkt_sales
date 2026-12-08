@@ -12,8 +12,10 @@ Como usar e manter o sistema no dia a dia. Os comandos rodam na pasta do program
 2. **Dar ordens:** tela **Chat**. Escolha a empresa (ou Todas) e escreva o que quer, como falaria com um
    gerente. Os botões de ordens prontas (revisão de carteira, posts da semana etc.) já trazem o texto.
 3. **Aprovar:** tela **Aprovações**. Nada sai do sistema (e-mail, WhatsApp, post, mudança no CRM) sem o seu
-   clique em **Aprovar** ou **Editar e aprovar**. Ao **Rejeitar**, escreva o motivo: ele vira aprendizado da
-   empresa e os agentes passam a evitar o erro.
+   clique em **Aprovar** ou **Editar e aprovar**. Post sem data sai assim que você aprova; só fica agendado se
+   a sua ordem disse quando publicar (ex.: "publicar dia 10 às 9h"). Ao **Rejeitar**, escreva o motivo: o item
+   volta para o **Supervisor**, que analisa o motivo e manda o agente certo refazer (a versão nova volta para
+   Aprovações), e o motivo vira aprendizado da empresa. Se não quiser a peça, diga isso no motivo.
 4. **Acompanhar:** **Quadro** (o que cada agente está fazendo), **Entregas** (tudo que já foi produzido),
    **Custos** (gasto por empresa e dia).
 5. **Desligar:** botão **Desligar** na tela Sistema (ou `uv run agentes desligar`). Desligar o computador com o

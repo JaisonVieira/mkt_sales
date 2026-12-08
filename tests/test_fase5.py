@@ -317,21 +317,18 @@ def test_post_atrasado_nao_publica_sozinho_e_publicar_agora_funciona(config, ch,
     assert ch.de("meta")[0]["caminho"].endswith("/pag/photos")
 
 
-def test_post_nao_aceita_imagem_de_outra_empresa_nem_horario_passado(config, ch):
+def test_post_nao_aceita_imagem_de_outra_empresa_nem_post_sem_imagem(config, ch):
     orq, _ = montar(config, {})
     ambiente = amb(config, orq)
     alheia = peca(config, "escritorio-beta", "segredo.png")
     aid = item(orq, "padaria-alfa", "publicar_instagram", "instagram", {"legenda": "x", "imagem": alheia})
     with pytest.raises(cx.ErroAprovacao, match="não encontrado nas pastas de arte desta empresa"):
         cx.aprovar(ambiente, aid)
-    aid2 = item(orq, "padaria-alfa", "publicar_linkedin", "linkedin", {"texto": "x", "horario": "2020-01-01 10:00"})
-    with pytest.raises(cx.ErroAprovacao, match="já passou"):
-        cx.aprovar(ambiente, aid2)
     sem_imagem = item(orq, "padaria-alfa", "publicar_instagram", "instagram", {"legenda": "só texto"})
     with pytest.raises(cx.ErroAprovacao, match="precisa de uma imagem"):
         cx.aprovar(ambiente, sem_imagem)
     with orq.sessoes() as s:
-        assert {s.get(Aprovacao, i).status for i in (aid, aid2, sem_imagem)} == {"pendente"}
+        assert {s.get(Aprovacao, i).status for i in (aid, sem_imagem)} == {"pendente"}
     assert not ch.pedidos
 
 
@@ -454,3 +451,26 @@ def test_tela_aprovacao_mostra_arte_e_permite_cancelar_agendado(config, web, ch)
     assert not ch.pedidos
     cx.executar_agendadas(amb(config, orq))
     assert not ch.pedidos, "cancelado não sai"
+
+
+@pytest.mark.parametrize("horario", ["a definir pelo Jaison", "2020-01-01 10:00", ""])
+def test_sem_data_valida_publica_assim_que_aprovar(config, ch, horario):
+    """Horário só agenda quando é uma data futura de verdade; o resto não trava: aprovar = publicar."""
+    orq, _ = montar(config, {})
+    aid = item(orq, "padaria-alfa", "publicar_linkedin", "linkedin", {"texto": "Novidade da semana", "horario": horario})
+    res = cx.aprovar(amb(config, orq), aid)
+    assert res.get("status") not in ("agendada", "erro", "atrasada"), res
+    with orq.sessoes() as s:
+        a = s.get(Aprovacao, aid)
+        assert a.status == "aprovada" and a.executado_em is not None
+        assert not a.payload_json["payload"].get("horario")
+    assert any(p["servico"] == "linkedin" for p in ch.pedidos)
+
+
+def test_ferramenta_ignora_horario_que_nao_e_data():
+    from agentes_mkt.ferramentas import canais as fc
+    from agentes_mkt.ferramentas import ErroFerramenta
+
+    assert fc._horario("a definir pelo Jaison") == "" and fc._horario("") == ""
+    with pytest.raises(ErroFerramenta, match="já passou"):  # data que o agente escreveu errado: ele corrige
+        fc._horario("2020-01-01 10:00")

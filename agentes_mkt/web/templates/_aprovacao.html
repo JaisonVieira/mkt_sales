@@ -6,7 +6,7 @@
     <span class="etiqueta" title="{{ i.empresa.nome if i.empresa }}">{{ i.empresa.nome|curto if i.empresa else '?' }}</span>
     {% if p.agente %}<span class="meta">por {{ p.agente }}{% if p.tarefa_id %} · <a href="/tarefas/{{ p.tarefa_id }}">T-{{ p.tarefa_id }}</a>{% endif %}</span>{% endif %}
     <span class="meta">{{ a.criado_em|data }}</span>
-    {% if a.status != 'pendente' %}<span class="status-decisao">{{ {'aprovada': '✅ aprovada', 'rejeitada': '❌ rejeitada', 'cancelada': '⛔ cancelada'}.get(a.status, a.status) }}{% if a.aprovado_por %} <span class="etiqueta auto" title="aprovado sem passar por você">🤖 pela {{ a.aprovado_por|replace(':', ' #') }}</span>{% endif %}{% if a.payload_original %} (editada){% endif %} {{ a.decidido_em|data }}</span>{% endif %}
+    {% if a.status != 'pendente' %}<span class="status-decisao">{{ {'aprovada': '✅ aprovada', 'rejeitada': '❌ rejeitada', 'cancelada': '⛔ cancelada'}.get(a.status, a.status) }}{% if a.aprovado_por %} <span class="etiqueta auto" title="aprovado sem passar por você">🤖 pela {{ a.aprovado_por|replace(':', ' #') }}</span>{% endif %}{% if a.payload_original %} (editada){% endif %} {{ a.decidido_em|data }}{% if a.status == 'rejeitada' and a.acao_externa != 'consolidar_memoria' %} · voltou para o Supervisor refazer{% endif %}</span>{% endif %}
   </header>
   {% if aviso %}<div class="aviso">{{ aviso }}</div>{% endif %}
   {% if a.acao_externa in ('crm_excluir', 'crm_mesclar') %}<div class="aviso erro">⚠️ Irreversível: depois de aprovado não dá para desfazer no CRM.</div>{% endif %}
@@ -43,7 +43,7 @@
       {% for k, v in i.corpo.items() if k not in CAMPOS_HORARIO %}{% if k == 'assunto' %}<div class="campo"><span>Assunto</span> <b>{{ v or '(vazio: edite antes de aprovar)' }}</b></div>{% elif k in ('tipo', 'id', 'negocio_id', 'manter_id', 'em_resposta_a', 'post_id', 'idioma') or k in CAMPOS_IMAGEM %}{% elif v is string %}<div class="campo"><span>{{ ROTULOS.get(k, k) }}</span></div><pre class="fiel">{{ v }}</pre>{% elif k not in CAMPOS_IMAGEM %}<div class="campo"><span>{{ k }}</span></div><pre class="fiel">{{ v|json }}</pre>{% endif %}{% endfor %}
     {% elif i.corpo %}
       <pre class="fiel">{{ i.corpo if i.corpo is string else i.corpo|json }}</pre>
-    {% else %}<p class="aviso">O agente não informou o conteúdo exato desta ação. Rejeite e peça para refazer, ou edite.</p>
+    {% else %}<p class="aviso">O agente não informou o conteúdo exato desta ação. Rejeite (o Supervisor manda refazer) ou edite.</p>
     {% endif %}
     {% set slides = i.slides %}
     {% if slides|length > 1 %}<div class="campo"><span>Carrossel</span> <b>{{ slides|length }} slides, nesta ordem</b></div>
@@ -58,7 +58,7 @@
     <button hx-post="/aprovacoes/{{ a.id }}/aprovar" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML">✅ Aprovar</button>
     {% if i.campos %}<button class="secundario" hx-get="/aprovacoes/{{ a.id }}/editar" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML">✏️ Editar e aprovar</button>{% endif %}
     <form class="rejeitar" hx-post="/aprovacoes/{{ a.id }}/rejeitar" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML">
-      <input name="comentario" required placeholder="Por que rejeitar? (os agentes aprendem com isso)">
+      <input name="comentario" required placeholder="Por que rejeitar? O Supervisor usa o motivo para mandar refazer">
       <button class="perigo">❌ Rejeitar</button>
     </form>
   </div>

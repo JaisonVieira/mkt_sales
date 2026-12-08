@@ -204,6 +204,12 @@ Tudo de uma empresa fica em `<pasta de dados>/arte/<empresa>/`: `fotos/` (banco 
 | LinkedIn | `redes_agendar_post` | publicar (com imagem e hashtags) |
 | Site (WordPress) | `site_criar_rascunho` (RED): cria rascunho (não público) | publicar (com o título e o texto aprovados; agendamento pelo próprio WordPress) |
 
+- **Horário:** por padrão o post sai **assim que for aprovado**. Os agentes só preenchem horário quando a ordem
+  do Jaison diz quando publicar; texto que não é data ("a definir") ou horário que já passou não trava a
+  aprovação: aprovar = publicar agora.
+- **Rejeição:** o item rejeitado volta para o Supervisor (tarefa "Refazer após rejeição", com o motivo e a peça),
+  que delega de novo; a versão nova passa pelo GUA e volta para a Caixa. Rejeições da mesma ordem feitas
+  juntas viram uma tarefa só.
 - **Posts com horário:** aprovados ficam "agendados" (filtro *Aprovadas aguardando saída* na Caixa) e saem
   no horário **se o sistema estiver aberto**. Se estava desligado e passou mais de 2 h
   (`canais.tolerancia_atraso_h`), o post **não sai sozinho**: aparece "atrasado" com o botão *Publicar agora*.

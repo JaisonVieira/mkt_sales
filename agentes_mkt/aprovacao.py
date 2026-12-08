@@ -243,12 +243,19 @@ def _validar_canal(amb: Ambiente, a: Aprovacao) -> None:
             linkedin.validar(c, len(_imagens_do_item(amb, a, slug)[0]))
         elif a.acao_externa == "publicar_site":
             wordpress.validar(c)
-        if c.get("horario"):
-            quando = interpretar_horario(str(c["horario"]))
+        if "horario" in c:
+            # Só agenda quando há uma data/hora de verdade e no futuro. Texto como "a definir" ou um horário que
+            # já passou não trava a aprovação: aprovar = publicar agora.
+            try:
+                quando = interpretar_horario(str(c["horario"] or ""))
+            except ErroCanal:
+                quando = None
             if quando and quando < agora():
-                raise ErroCanal(f"o horário {c['horario']} já passou: use 'Editar e aprovar' para mudar (ou apague para publicar ao aprovar)")
-            if horario_texto(quando) != c["horario"]:
-                a.payload_json = {**p, "payload": {**c, "horario": horario_texto(quando)}}
+                quando = None
+            novo = horario_texto(quando)
+            if novo != c["horario"]:
+                c = {k: v for k, v in c.items() if k != "horario"} | ({"horario": novo} if novo else {})
+                a.payload_json = {**p, "payload": c}
     except ErroCanal as e:
         if "precisa de uma imagem" in str(e):  # a imagem não é editável aqui: precisa de uma arte nova
             raise ErroAprovacao(f"{e}. Rejeite com o motivo \"falta a arte\" e peça no Chat: "
@@ -526,6 +533,48 @@ def rejeitar(amb: Ambiente, aprovacao_id: int, comentario: str) -> None:
                       f"Peça rejeitada (resumo): {_resumo(a.payload_json or {})}")[:1500],
             origem="rejeicao"))
         _fechar_tarefa_se_decidida(s, t)
+        devolver_ao_supervisor(s, a, t, comentario)
+
+
+def _raiz(s: Session, t: Tarefa | None) -> Tarefa | None:
+    vistos = set()
+    while t is not None and t.tarefa_pai_id and t.id not in vistos:
+        vistos.add(t.id)
+        t = s.get(Tarefa, t.tarefa_pai_id)
+    return t
+
+
+def devolver_ao_supervisor(s: Session, a: Aprovacao, t: Tarefa | None, comentario: str) -> Tarefa:
+    """Item rejeitado volta para o SUP analisar o motivo e delegar de novo (a peça nova volta para a Caixa).
+    Várias rejeições da mesma ordem antes de o SUP começar viram uma só tarefa."""
+    from .prompt import envolver_dado_externo
+
+    raiz = _raiz(s, t)
+    rejeicao = {"item": a.id, "acao": a.acao_externa, "motivo_do_jaison": comentario,
+                "agente_que_fez": t.agente if t else None, "tarefa_que_fez": t.id if t else None,
+                "peca_rejeitada": envolver_dado_externo(f"peça rejeitada (item {a.id})",
+                                                        json.dumps(a.payload_json or {}, ensure_ascii=False)[:4000])}
+    for existente in s.scalars(select(Tarefa).where(Tarefa.agente == "SUP", Tarefa.status == "pendente",
+                                                    Tarefa.criado_por == "rejeicao")):
+        cx = existente.contexto_json or {}
+        if existente.empresa_id == a.empresa_id and cx.get("ordem_original_id") == (raiz.id if raiz else None):
+            existente.contexto_json = {**cx, "rejeicoes": [*cx.get("rejeicoes", []), rejeicao]}
+            existente.instrucao += f"\n- Item #{a.id} ({a.acao_externa}): {comentario}"
+            return existente
+    nova = Tarefa(
+        empresa_id=a.empresa_id, agente="SUP", criado_por="rejeicao", prioridade=2, status="pendente",
+        titulo=f"Refazer após rejeição: {raiz.titulo if raiz else a.acao_externa}"[:120],
+        instrucao=("O Jaison REJEITOU na Caixa de Aprovação o que foi entregue nesta ordem. Analise o motivo de cada "
+                   "rejeição (em contexto.rejeicoes, com a peça rejeitada) e delegue de novo ao agente certo, com o "
+                   "motivo na instrução, para refazer a peça; a nova versão volta para a Caixa de Aprovação. Se o "
+                   "motivo disser que ele não quer a peça, não refaça: responda só confirmando.\n"
+                   + (f"Ordem original (tarefa {raiz.id}): {raiz.instrucao[:1500]}\n" if raiz else "")
+                   + f"Rejeições:\n- Item #{a.id} ({a.acao_externa}): {comentario}"),
+        contexto_json={"fase": "planejamento", "ordem_original_id": raiz.id if raiz else None, "rejeicoes": [rejeicao]},
+    )
+    s.add(nova)
+    s.flush()
+    return nova
 
 
 def _chegou(quando: Any) -> bool:

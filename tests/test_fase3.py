@@ -153,6 +153,56 @@ def test_rejeitar_exige_motivo_e_vira_memoria(sistema):
         assert "tom informal demais" in m.conteudo and m.agente in ("RED", "GUA")
 
 
+def test_rejeitar_volta_para_o_supervisor_que_manda_refazer(sistema):
+    orq, cliente, cab, _ = sistema
+    raiz, aid = ordem_com_aprovacao(orq, cliente, cab)
+    r = cliente.post(f"/aprovacoes/{aid}/rejeitar", data={"comentario": "faltou o preço do pão"}, headers=cab)
+    assert "voltou para o Supervisor" in r.text
+    with orq.sessoes() as s:
+        sup = s.scalars(select(Tarefa).where(Tarefa.criado_por == "rejeicao")).one()
+        assert sup.agente == "SUP" and sup.status == "pendente" and sup.tarefa_pai_id is None
+        assert sup.empresa_id == s.get(Aprovacao, aid).empresa_id
+        assert "faltou o preço do pão" in sup.instrucao and "Post de amanhã" in sup.instrucao
+        [rej] = sup.contexto_json["rejeicoes"]
+        assert rej["item"] == aid and rej["motivo_do_jaison"] == "faltou o preço do pão"
+        assert sup.contexto_json["ordem_original_id"] == raiz and sup.contexto_json["fase"] == "planejamento"
+        sup_id = sup.id
+    rodar(orq, [sup_id])  # SUP delega de novo, RED refaz, GUA revisa: volta para a Caixa
+    with orq.sessoes() as s:
+        nova = s.scalars(select(Aprovacao).where(Aprovacao.status == "pendente")).one()
+        assert nova.id != aid
+
+
+def test_rejeicoes_em_lote_da_mesma_ordem_viram_uma_tarefa_do_supervisor(sistema):
+    orq, cliente, cab, app = sistema
+    raiz, aid = ordem_com_aprovacao(orq, cliente, cab)
+    with orq.sessoes.begin() as s:
+        a = s.get(Aprovacao, aid)
+        outra = Aprovacao(empresa_id=a.empresa_id, acao_externa=a.acao_externa, categoria=a.categoria,
+                          payload_json=dict(a.payload_json), entrega_id=a.entrega_id)
+        s.add(outra)
+        s.flush()
+        ids = [aid, outra.id]
+    r = cliente.post("/aprovacoes/lote", data={"ids": [str(i) for i in ids], "acao": "rejeitar", "comentario": "fora do tom"}, headers=cab)
+    assert r.headers.get("HX-Refresh") == "true"
+    with orq.sessoes() as s:
+        [sup] = s.scalars(select(Tarefa).where(Tarefa.criado_por == "rejeicao")).all()
+        assert [x["item"] for x in sup.contexto_json["rejeicoes"]] == ids
+
+
+def test_rejeitar_proposta_de_memoria_nao_aciona_o_supervisor(config):
+    orq, _ = montar(config, {})
+    with orq.sessoes.begin() as s:
+        a = Aprovacao(empresa_id=s.scalars(select(Empresa.id)).first(), acao_externa="consolidar_memoria",
+                      categoria="consolidar_memoria", payload_json={"payload": {"regras": "- x"}})
+        s.add(a)
+        s.flush()
+        aid = a.id
+    cx.rejeitar(cx.Ambiente(config, orq.sessoes), aid, "genérico")
+    with orq.sessoes() as s:
+        assert not s.scalars(select(Tarefa).where(Tarefa.criado_por == "rejeicao")).all()
+
+
 def test_executar_so_com_status_aprovada(sistema, config):
     orq, cliente, cab, app = sistema
     _, aid = ordem_com_aprovacao(orq, cliente, cab)

@@ -35,8 +35,8 @@ def _acao(tipo: str, destino: str, payload: dict, motivo: str | None) -> str:
 def _horario(texto: str | None) -> str:
     try:
         quando = interpretar_horario(texto)
-    except ErroCanal as e:
-        raise ErroFerramenta(str(e)) from e
+    except ErroCanal:
+        return ""  # "a definir", "melhor horário" etc.: não é data, então publica ao aprovar
     if quando and quando <= agora():
         raise ErroFerramenta(f"o horário {texto} já passou")
     return horario_texto(quando)
@@ -79,13 +79,14 @@ def whatsapp_preparar_mensagem(ctx: Contexto, para: str, texto: str = "", modelo
     "um horário. Uma imagem: 'imagem'. CARROSSEL: 'imagens' com os arquivos na ordem dos slides (2 a 10 no Instagram "
     "e no Facebook, até 20 no LinkedIn) e, se quiser, 'textos_alternativos' na mesma ordem. Confere legenda, limites e "
     "imagens. Devolve a ação para incluir em acoes_externas_propostas; só é publicado depois da aprovação do Jaison "
-    "(no horário, se houver). Horário: só AAAA-MM-DD HH:MM; se a data for decisão do Jaison, deixe vazio.",
+    "(no horário, se houver). Horário: deixe VAZIO (publica assim que o Jaison aprovar); só preencha, em AAAA-MM-DD "
+    "HH:MM, se a ordem do Jaison disser quando publicar. Não invente data nem horário.",
     {"rede": {"type": "string", "enum": list(ACAO_POR_REDE)},
      "legenda": {"type": "string", "description": "texto final do post (já revisado)"},
      "imagem": {"type": "string", "description": "arquivo da arte (compor_arte / arte_listar_imagens)"},
      "imagens": {"type": "array", "items": {"type": "string"}, "description": "carrossel: arquivos na ordem dos slides"},
      "textos_alternativos": {"type": "array", "items": {"type": "string"}, "description": "descrição de cada slide, na ordem"},
-     "horario": {"type": "string", "description": "AAAA-MM-DD HH:MM (hora local); vazio = ao aprovar"},
+     "horario": {"type": "string", "description": "vazio = publica ao aprovar (padrão). AAAA-MM-DD HH:MM só se o Jaison pediu data"},
      "texto_alternativo": {"type": "string", "description": "descrição da imagem para acessibilidade"},
      "motivo": {"type": "string"}},
     ["rede", "legenda"],
@@ -151,7 +152,7 @@ def redes_agendar_post(ctx: Contexto, rede: str, legenda: str, imagem: str | Non
     "ação 'publicar_site' para incluir em acoes_externas_propostas; publicar só depois da aprovação do Jaison.",
     {"titulo": {"type": "string"}, "conteudo": {"type": "string", "description": "texto em markdown"},
      "resumo": {"type": "string"}, "tipo": {"type": "string", "enum": ["post", "pagina"]},
-     "horario": {"type": "string", "description": "AAAA-MM-DD HH:MM para agendar no site; vazio = ao aprovar"},
+     "horario": {"type": "string", "description": "vazio = publica ao aprovar (padrão). AAAA-MM-DD HH:MM só se o Jaison pediu data"},
      "motivo": {"type": "string"}},
     ["titulo", "conteudo"],
 )
