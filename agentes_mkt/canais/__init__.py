@@ -86,7 +86,7 @@ CANAIS: dict[str, tuple[str, list[Variavel]]] = {
         Variavel("WHATSAPP_NUMERO_ID", "WhatsApp: ID do número de telefone (Phone number ID)"),
     ]),
     "meta": ("Instagram e Facebook", [
-        Variavel("META_TOKEN", "Meta: token de acesso da página (com permissão de publicar no Instagram)", True),
+        Variavel("META_TOKEN", "Meta: Page Access Token (ou token de usuário admin com pages_manage_posts, pages_read_engagement, pages_show_list; para Instagram, instagram_basic e instagram_content_publish)", True),
         Variavel("FACEBOOK_PAGINA_ID", "Facebook: ID da página"),
         Variavel("INSTAGRAM_ID", "Instagram: ID da conta profissional ligada à página", obrigatoria=False),
     ]),

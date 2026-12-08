@@ -7,6 +7,7 @@ credenciais e os arquivos da empresa DO ITEM aprovado.
 import base64
 import io
 import json
+import re
 from datetime import timedelta
 
 import httpx
@@ -33,6 +34,8 @@ class CanaisFalsos:
 
     def __init__(self):
         self.pedidos: list[dict] = []
+        self.permissoes = ["pages_manage_posts", "pages_read_engagement", "pages_show_list", "instagram_basic",
+                           "instagram_content_publish"]
 
     def transporte(self, servico, slug):
         def tratar(req: httpx.Request) -> httpx.Response:
@@ -53,6 +56,19 @@ class CanaisFalsos:
                 return httpx.Response(200, json={"messages": [{"id": "wamid.1"}]})
             return httpx.Response(200, json={"display_phone_number": "+55 11 3333-0000", "verified_name": "Padaria Alfa"})
         if servico == "meta":
+            auth = req.headers.get("authorization", "")
+            if p.endswith("/me") and "fields" in req.url.params:
+                return httpx.Response(200, json={"id": "pag" if auth == "Bearer tok-pagina" else "usuario1"})
+            if p.endswith("/me/permissions"):
+                return httpx.Response(200, json={"data": [{"permission": n, "status": "granted"} for n in self.permissoes]})
+            if p.endswith("/pag") and req.url.params.get("fields") == "access_token":
+                if "pages_manage_posts" not in self.permissoes:
+                    return httpx.Response(200, json={"id": "pag"})
+                return httpx.Response(200, json={"access_token": "tok-pagina", "id": "pag"})
+            if p.endswith("/pag") and "tasks" in req.url.params.get("fields", ""):
+                return httpx.Response(200, json={"id": "pag", "name": "Padaria", "tasks": ["CREATE_CONTENT", "MANAGE"]})
+            if req.method == "POST" and re.search(r"/pag/(feed|photos)$", p) and auth != "Bearer tok-pagina":
+                return httpx.Response(403, json={"error": {"code": 200, "message": "(#200) The permission(s) publish_actions are not available. It has been deprecated."}})
             if p.endswith("/photos"):
                 return httpx.Response(200, json={"id": "foto1", "post_id": "pag_1"})
             if p.endswith("/foto1"):
@@ -290,10 +306,13 @@ def test_post_instagram_preparado_agendado_e_publicado_no_horario(config, ch, mo
     depois = agora() + timedelta(hours=3, minutes=1)
     monkeypatch.setattr(cx, "agora", lambda: depois)
     assert cx.executar_agendadas(ambiente) == 1
-    caminhos = [p["caminho"] for p in ch.de("meta")]
-    assert caminhos[0].endswith("/pag/photos") and "published" in ch.de("meta")[0]["corpo"]
+    meta_ = ch.de("meta")
+    caminhos = [p["caminho"] for p in meta_]
+    fotos = [p for p in meta_ if p["caminho"].endswith("/pag/photos")]
+    assert fotos and "published" in fotos[0]["corpo"] and all(p["auth"] == "Bearer tok-pagina" for p in fotos)
     assert any(c.endswith("/ig/media") for c in caminhos) and caminhos[-2].endswith("/ig/media_publish")
-    assert all(p["auth"] == "Bearer meta-padaria" for p in ch.de("meta"))
+    assert all(p["auth"] == "Bearer meta-padaria" for p in meta_ if "/ig/" in p["caminho"] or "ig_post" in p["caminho"]), \
+        "Instagram segue com o token dele"
     with orq.sessoes() as s:
         a = s.get(Aprovacao, a.id)
         assert a.executado_em is not None and a.resultado_execucao["link"] == "https://instagram.com/p/x"
@@ -314,7 +333,7 @@ def test_post_atrasado_nao_publica_sozinho_e_publicar_agora_funciona(config, ch,
         assert s.get(Aprovacao, aid).resultado_execucao["status"] == "atrasada"
     assert not ch.pedidos
     assert cx.executar_acao_aprovada(ambiente, aid, forcar_agora=True)["status"] == "executada"
-    assert ch.de("meta")[0]["caminho"].endswith("/pag/photos")
+    assert [p for p in ch.de("meta") if p["metodo"] == "POST"][0]["caminho"].endswith("/pag/photos")
 
 
 def test_post_nao_aceita_imagem_de_outra_empresa_nem_post_sem_imagem(config, ch):
@@ -429,7 +448,7 @@ def test_tela_conexoes_mostra_canais_e_teste(config, web):
         assert t in html
     assert "wa-padaria" not in html and "abcd efgh" not in html, "segredos nunca voltam para a tela"
     r = cliente.post("/empresas/padaria-alfa/conexoes/testar", headers=cab).text
-    assert "✅ WhatsApp" in r and "+55 11 3333-0000" in r and "Instagram @padaria" in r and "usuário &#39;Jaison&#39;" in r
+    assert "✅ WhatsApp" in r and "+55 11 3333-0000" in r and "Instagram @padaria" in r and "ID pag" in r and "permissões OK" in r and "pode publicar" in r and "usuário &#39;Jaison&#39;" in r
     r = cliente.post("/empresas/escritorio-beta/conexoes/testar", headers=cab).text
     assert "⚪ WhatsApp (Cloud API oficial): não configurado" in r
 
@@ -474,3 +493,32 @@ def test_ferramenta_ignora_horario_que_nao_e_data():
     assert fc._horario("a definir pelo Jaison") == "" and fc._horario("") == ""
     with pytest.raises(ErroFerramenta, match="já passou"):  # data que o agente escreveu errado: ele corrige
         fc._horario("2020-01-01 10:00")
+
+
+def test_facebook_publica_com_token_da_pagina_e_explica_falta_de_permissao(config, ch):
+    """Token de usuário salvo: o sistema troca pelo Page Access Token; o token nunca aparece nas mensagens."""
+    orq, _ = montar(config, {})
+    ambiente = amb(config, orq)
+    aid = item(orq, "padaria-alfa", "publicar_facebook", "facebook", {"legenda": "Só texto"})
+    assert cx.aprovar(ambiente, aid)["status"] == "executada"
+    feed = [p for p in ch.de("meta") if p["metodo"] == "POST"]
+    assert len(feed) == 1 and feed[0]["caminho"].endswith("/pag/feed") and feed[0]["auth"] == "Bearer tok-pagina"
+    assert "access_token" not in feed[0]["caminho"] and "tok-pagina" not in feed[0]["corpo"]
+
+    ch.permissoes = ["pages_show_list"]  # token sem pages_manage_posts: não publica e diz o que falta
+    aid2 = item(orq, "padaria-alfa", "publicar_facebook", "facebook", {"legenda": "Outro"})
+    res = cx.aprovar(ambiente, aid2)
+    assert res["status"] == "erro" and "pages_manage_posts" in res["mensagem"]
+    assert "meta-padaria" not in res["mensagem"] and "tok-pagina" not in res["mensagem"]
+    assert len([p for p in ch.de("meta") if p["metodo"] == "POST"]) == 1, "nada foi publicado"
+    from agentes_mkt.canais import meta
+    with pytest.raises(canais.ErroCanal, match="FALTAM: pages_manage_posts, pages_read_engagement"):
+        meta.testar(config, "padaria-alfa")
+
+
+def test_erros_da_meta_viram_instrucao():
+    from agentes_mkt.canais import ErroCanal
+    from agentes_mkt.canais.meta import _explicar
+
+    assert "expirou" in str(_explicar(ErroCanal("Facebook respondeu 401: Session has expired (código 190)", 401)))
+    assert "token de usuário" in str(_explicar(ErroCanal("(#200) publish_actions deprecated (código 200)", 403)))

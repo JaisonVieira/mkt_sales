@@ -6,6 +6,13 @@ CAROUSEL com os filhos; no Facebook, fotos não publicadas anexadas a um único 
 O Instagram só publica imagem que esteja num endereço público. Para não depender de outro servidor,
 a imagem aprovada é enviada à página do Facebook da empresa como foto NÃO publicada (não aparece no
 feed) e o endereço dela é usado na publicação do Instagram.
+
+Token: META_TOKEN pode ser um token de USUÁRIO (com pages_manage_posts, pages_read_engagement e
+pages_show_list) ou já o Page Access Token. Tudo o que é da página (feed e fotos) usa sempre o Page Access
+Token, obtido de GET /{página}?fields=access_token quando o salvo é de usuário. Postar na página com token de
+usuário é o que a Meta recusa com "(#200) publish_actions ... deprecated". O Instagram continua com o
+META_TOKEN e as permissões dele (instagram_basic, instagram_content_publish).
+O sistema não pede permissões (não há login OAuth aqui): o token é gerado por você no painel da Meta.
 """
 
 from __future__ import annotations
@@ -49,6 +56,40 @@ def validar_facebook(corpo: dict[str, Any], n_imagens: int | bool) -> None:
         raise ErroCanal(f"post do Facebook aceita no máximo {MAX_CARROSSEL['facebook']} imagens ({int(n_imagens)} enviadas)")
 
 
+PERMISSOES_PAGINA = ("pages_manage_posts", "pages_read_engagement", "pages_show_list")
+PERMISSOES_INSTAGRAM = ("instagram_basic", "instagram_content_publish")
+
+
+def _explicar(e: ErroCanal) -> ErroCanal:
+    """Erros de token/permissão da Meta → o que fazer (sem nunca repetir o token)."""
+    m = str(e)
+    if "(código 190)" in m or "expired" in m.lower() or "Session has expired" in m:
+        dica = ("o token da Meta expirou ou foi invalidado. Gere outro (de preferência um Page Access Token de longa "
+                "duração) e salve em Empresas → Conexões")
+    elif "publish_actions" in m:
+        dica = ("a Meta recebeu um token de usuário onde precisa do token da página. Confira o ID da página e se o "
+                "token tem pages_manage_posts, pages_read_engagement e pages_show_list (botão Testar conexões)")
+    elif "(código 200)" in m or "(código 10)" in m or "permission" in m.lower():
+        dica = ("falta permissão no token: são necessárias pages_manage_posts, pages_read_engagement e pages_show_list, "
+                "e você precisa ser administrador da página (botão Testar conexões mostra o que falta)")
+    else:
+        return e
+    return ErroCanal(f"{m} → {dica}", e.status)
+
+
+def _token_da_pagina(c, pagina: str, token: str) -> tuple[str, str]:
+    """→ (Page Access Token, 'pagina' | 'usuario'). Nunca registra nem devolve o token em mensagens."""
+    eu = checar(rede(c.get, "Facebook", "/me", params={"fields": "id"}), "Facebook")
+    if str(eu.get("id")) == str(pagina):
+        return token, "pagina"
+    d = checar(rede(c.get, "Facebook", f"/{pagina}", params={"fields": "access_token"}), "Facebook")
+    tok = d.get("access_token")
+    if not tok:
+        raise ErroCanal(f"o token salvo não dá acesso de publicação à página {pagina}: confira o ID da página e se o token "
+                        "(de usuário administrador) tem pages_manage_posts, pages_read_engagement e pages_show_list")
+    return str(tok), "usuario"
+
+
 def _cli(config: Config, slug: str, token: str):
     return cliente("meta", slug, f"https://graph.facebook.com/{opcoes(config)['meta_api_versao']}",
                    {"Authorization": f"Bearer {token}"}, timeout=120)
@@ -67,18 +108,24 @@ def publicar_facebook(config: Config, slug: str, corpo: dict[str, Any], imagens:
     imgs = _lista(imagens)
     validar_facebook(corpo, len(imgs))
     cred = credenciais("meta", slug)
+    pagina = cred["FACEBOOK_PAGINA_ID"]
     legenda = str(corpo.get("legenda") or corpo.get("texto") or "").strip()
-    with _cli(config, slug, cred["META_TOKEN"]) as c:
-        if len(imgs) > 1:  # várias fotos num só post
-            fotos = [_enviar_foto(c, cred["FACEBOOK_PAGINA_ID"], i, "", publicada=False)["id"] for i in imgs]
-            dados = {"message": legenda} if legenda else {}
-            for n, fid in enumerate(fotos):
-                dados[f"attached_media[{n}]"] = json.dumps({"media_fbid": fid})
-            d = checar(rede(c.post, "Facebook", f"/{cred['FACEBOOK_PAGINA_ID']}/feed", data=dados), "Facebook")
-        elif imgs:
-            d = _enviar_foto(c, cred["FACEBOOK_PAGINA_ID"], imgs[0], legenda, publicada=True)
-        else:
-            d = checar(rede(c.post, "Facebook", f"/{cred['FACEBOOK_PAGINA_ID']}/feed", data={"message": legenda}), "Facebook")
+    try:
+        with _cli(config, slug, cred["META_TOKEN"]) as cu:
+            token_pagina, _ = _token_da_pagina(cu, pagina, cred["META_TOKEN"])
+        with _cli(config, slug, token_pagina) as c:
+            if len(imgs) > 1:  # várias fotos num só post: fotos não publicadas + attached_media no feed
+                fotos = [_enviar_foto(c, pagina, i, "", publicada=False)["id"] for i in imgs]
+                dados = {"message": legenda} if legenda else {}
+                for n, fid in enumerate(fotos):
+                    dados[f"attached_media[{n}]"] = json.dumps({"media_fbid": fid})
+                d = checar(rede(c.post, "Facebook", f"/{pagina}/feed", data=dados), "Facebook")
+            elif imgs:  # uma foto: POST /{página}/photos publicada, com a legenda
+                d = _enviar_foto(c, pagina, imgs[0], legenda, publicada=True)
+            else:  # só texto: POST /{página}/feed
+                d = checar(rede(c.post, "Facebook", f"/{pagina}/feed", data={"message": legenda}), "Facebook")
+    except ErroCanal as e:
+        raise _explicar(e) from None
     pid = d.get("post_id") or d.get("id")
     extra = f" ({len(imgs)} fotos)" if len(imgs) > 1 else ""
     return {"status": "executada", "mensagem": f"Publicado na página do Facebook{extra}", "id": pid}
@@ -113,14 +160,20 @@ def publicar_instagram(config: Config, slug: str, corpo: dict[str, Any], imagens
     legenda = str(corpo.get("legenda") or corpo.get("texto") or "").strip()
     ig, pagina = cred["INSTAGRAM_ID"], cred["FACEBOOK_PAGINA_ID"]
     with _cli(config, slug, cred["META_TOKEN"]) as c:
+        try:  # o endereço público da imagem vem de uma foto não publicada na página (token da página)
+            token_pagina, _ = _token_da_pagina(c, pagina, cred["META_TOKEN"])
+        except ErroCanal as e:
+            raise _explicar(e) from None
+        with _cli(config, slug, token_pagina) as cp:
+            urls = [_url_publica(cp, pagina, i) for i in imgs]
         if len(imgs) == 1:
             cont = checar(rede(c.post, "Instagram", f"/{ig}/media",
-                               data={"image_url": _url_publica(c, pagina, imgs[0]), "caption": legenda}), "Instagram")
+                               data={"image_url": urls[0], "caption": legenda}), "Instagram")
         else:  # carrossel: um contêiner por imagem, na ordem, e o contêiner CAROUSEL com os filhos
             filhos = []
-            for img in imgs:
+            for url in urls:
                 f = checar(rede(c.post, "Instagram", f"/{ig}/media",
-                                data={"image_url": _url_publica(c, pagina, img), "is_carousel_item": "true"}), "Instagram")
+                                data={"image_url": url, "is_carousel_item": "true"}), "Instagram")
                 _aguardar(c, f["id"])
                 filhos.append(f["id"])
             cont = checar(rede(c.post, "Instagram", f"/{ig}/media",
@@ -138,13 +191,40 @@ def publicar_instagram(config: Config, slug: str, corpo: dict[str, Any], imagens
 
 
 def testar(config: Config, slug: str) -> str:
+    """Só leitura: tipo do token, permissões, página e Instagram. Não publica nada."""
     cred = credenciais("meta", slug)
-    with _cli(config, slug, cred["META_TOKEN"]) as c:
-        pag = checar(rede(c.get, "Facebook", f"/{cred['FACEBOOK_PAGINA_ID']}", params={"fields": "name"}), "Facebook")
-        texto = f"página '{pag.get('name', '?')}'"
-        if cred.get("INSTAGRAM_ID"):
-            ig = checar(rede(c.get, "Instagram", f"/{cred['INSTAGRAM_ID']}", params={"fields": "username"}), "Instagram")
-            texto += f", Instagram @{ig.get('username', '?')}"
-        else:
-            texto += " (Instagram não informado)"
-    return texto
+    pagina = cred["FACEBOOK_PAGINA_ID"]
+    partes: list[str] = []
+    try:
+        with _cli(config, slug, cred["META_TOKEN"]) as c:
+            eu = checar(rede(c.get, "Facebook", "/me", params={"fields": "id"}), "Facebook")
+            if str(eu.get("id")) == str(pagina):
+                partes.append("Page Access Token")
+            else:
+                perms = checar(rede(c.get, "Facebook", "/me/permissions"), "Facebook").get("data") or []
+                dadas = {x.get("permission") for x in perms if x.get("status") == "granted"}
+                faltam = [x for x in PERMISSOES_PAGINA if x not in dadas]
+                partes.append("token de usuário; " + (f"FALTAM: {', '.join(faltam)}" if faltam
+                                                      else f"permissões OK ({', '.join(PERMISSOES_PAGINA)})"))
+                if cred.get("INSTAGRAM_ID") and (falt_ig := [x for x in PERMISSOES_INSTAGRAM if x not in dadas]):
+                    partes.append(f"Instagram sem {', '.join(falt_ig)}")
+            try:
+                token_pagina, _ = _token_da_pagina(c, pagina, cred["META_TOKEN"])
+            except ErroCanal as e:
+                raise ErroCanal(f"{'; '.join(partes)}; sem acesso de publicação à página {pagina} "
+                                f"(confira o ID e as permissões): {e}", e.status) from None
+            with _cli(config, slug, token_pagina) as cp:
+                pag = checar(rede(cp.get, "Facebook", f"/{pagina}", params={"fields": "id,name,tasks"}), "Facebook")
+            partes.insert(0, f"página '{pag.get('name', '?')}' (ID {pag.get('id', pagina)})")
+            tarefas = pag.get("tasks") or []
+            if tarefas:
+                partes.append("pode publicar na página" if "CREATE_CONTENT" in tarefas
+                              else "sua conta NÃO pode criar conteúdo nesta página")
+            if cred.get("INSTAGRAM_ID"):
+                ig = checar(rede(c.get, "Instagram", f"/{cred['INSTAGRAM_ID']}", params={"fields": "username"}), "Instagram")
+                partes.append(f"Instagram @{ig.get('username', '?')}")
+            else:
+                partes.append("Instagram não informado")
+    except ErroCanal as e:
+        raise _explicar(e) from None
+    return "; ".join(partes)
