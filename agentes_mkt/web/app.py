@@ -296,8 +296,10 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
         empresa = str(form.get("empresa") or "").strip() or None
         if not texto:
             return erro(request, "Escreva a ordem para o Supervisor.")
+        anexos = [(f.filename, await f.read()) for f in form.getlist("anexos")
+                  if getattr(f, "filename", "") and hasattr(f, "read")]
         try:
-            ids = orq.nova_ordem(texto, empresa)
+            ids = orq.nova_ordem(texto, empresa, anexos=anexos or None)
         except KeyError as e:
             return erro(request, str(e).strip("'\""))
         with sessao() as s:

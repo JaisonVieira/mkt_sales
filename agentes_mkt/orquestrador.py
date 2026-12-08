@@ -10,6 +10,7 @@ from datetime import timezone
 from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from .anexos import MAX_ARQUIVOS, ErroAnexo, guardar
 from .ciclo import COM_ENTREGA, FINAIS, coordenar
 from .config import Config
 from .conhecimento import Conhecimento
@@ -39,8 +40,10 @@ class Orquestrador:
         self.erro_backup: str | None = None
 
     # ---- ordens -------------------------------------------------------------
-    def nova_ordem(self, texto: str, empresa: str | None = None, criado_por: str = "usuario") -> list[int]:
-        """Cria a(s) tarefa(s)-raiz do Supervisor. empresa: slug, 'todas' (uma ordem por empresa) ou None."""
+    def nova_ordem(self, texto: str, empresa: str | None = None, criado_por: str = "usuario",
+                   anexos: list[tuple[str, bytes]] | None = None) -> list[int]:
+        """Cria a(s) tarefa(s)-raiz do Supervisor. empresa: slug, 'todas' (uma ordem por empresa) ou None.
+        anexos: (nome, conteúdo) — guardados na pasta de cada empresa da ordem."""
         self.conhecimento.garantir_atual()
         sincronizar_empresas(self.sessoes, self.conhecimento)
         with self.sessoes.begin() as s:
@@ -56,9 +59,19 @@ class Orquestrador:
             else:
                 alvos = [None]
             ids = []
+            if anexos and any(e is None for e in alvos):
+                raise KeyError("Escolha a empresa para enviar anexos (eles ficam na pasta dela).")
+            if anexos and len(anexos) > MAX_ARQUIVOS:
+                raise KeyError(f"No máximo {MAX_ARQUIVOS} anexos por ordem.")
             for e in alvos:
+                contexto: dict = {"fase": "planejamento"}
+                if anexos:
+                    try:
+                        contexto["anexos"] = [guardar(self.config, e.slug, nome, dados) for nome, dados in anexos]
+                    except ErroAnexo as err:
+                        raise KeyError(str(err)) from None
                 t = Tarefa(empresa_id=e.id if e else None, agente="SUP", titulo=texto.strip().splitlines()[0][:120],
-                           instrucao=texto.strip(), contexto_json={"fase": "planejamento"}, status="pendente",
+                           instrucao=texto.strip(), contexto_json=contexto, status="pendente",
                            prioridade=2 if criado_por == "usuario" else 3, criado_por=criado_por)
                 s.add(t)
                 s.flush()

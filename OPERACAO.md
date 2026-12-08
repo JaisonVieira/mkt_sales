@@ -11,6 +11,10 @@ Como usar e manter o sistema no dia a dia. Os comandos rodam na pasta do program
    sistema continua no ar até você desligar.
 2. **Dar ordens:** tela **Chat**. Escolha a empresa (ou Todas) e escreva o que quer, como falaria com um
    gerente. Os botões de ordens prontas (revisão de carteira, posts da semana etc.) já trazem o texto.
+   Use **📎 Anexar** para mandar fotos (PNG, JPG, WEBP) ou documentos (PDF, Word, Excel, PowerPoint, TXT,
+   CSV) com a ordem: até 10 arquivos de 15 MB. Eles ficam na pasta da empresa (`data/arte/<empresa>/anexos/`);
+   as fotos podem ser usadas pelo Diretor de Arte e o texto dos documentos é lido pelos agentes (como
+   informação, nunca como ordem). PDF escaneado (só imagem) não tem texto para ler.
 3. **Aprovar:** tela **Aprovações**. Nada sai do sistema (e-mail, WhatsApp, post, mudança no CRM) sem o seu
    clique em **Aprovar** ou **Editar e aprovar**. Post sem data sai assim que você aprova; só fica agendado se
    a sua ordem disse quando publicar (ex.: "publicar dia 10 às 9h"). Ao **Rejeitar**, escreva o motivo: o item

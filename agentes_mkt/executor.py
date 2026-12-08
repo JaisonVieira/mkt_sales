@@ -151,6 +151,16 @@ class Executor:
                         {"slug": e.slug, "nome": e.nome, "setor": e.setor}
                         for e in s.scalars(select(Empresa).where(Empresa.ativa.is_(True)).order_by(Empresa.slug))
                     ]
+        anexos = ctx.pop("anexos", None)
+        if not anexos and t.tarefa_pai_id:  # tarefas delegadas veem os anexos da ordem
+            raiz = s.get(Tarefa, t.tarefa_pai_id)
+            while raiz is not None and raiz.tarefa_pai_id:
+                raiz = s.get(Tarefa, raiz.tarefa_pai_id)
+            anexos = ((raiz.contexto_json or {}).get("anexos") if raiz is not None else None)
+        if anexos:
+            from .anexos import para_agente
+
+            ctx["anexos_da_ordem"] = para_agente(anexos)
         if t.dependencias:
             deps = s.scalars(select(Tarefa).where(Tarefa.id.in_(t.dependencias)).order_by(Tarefa.id)).all()
             ctx["entregas_dependencias"] = [

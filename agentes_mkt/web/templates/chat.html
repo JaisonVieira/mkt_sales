@@ -14,8 +14,8 @@
     {% if not ordens %}<p class="vazio" id="sem-ordens">Nenhuma ordem ainda. Escreva abaixo o que você precisa: o Supervisor planeja, distribui entre os agentes e traz o resultado. Nada é enviado ou publicado sem a sua aprovação.</p>{% endif %}
     {% include "_ordens.html" %}
   </div>
-  <form class="envio" hx-post="/chat" hx-target="#ordens" hx-swap="beforeend"
-        hx-on::after-request="if(event.detail.successful && !event.detail.xhr.responseText.includes('aviso erro')){this.reset(); document.getElementById('sem-ordens')?.remove(); document.getElementById('ordens').lastElementChild?.scrollIntoView({behavior:'smooth'})}">
+  <form class="envio" hx-post="/chat" hx-target="#ordens" hx-swap="beforeend" hx-encoding="multipart/form-data"
+        hx-on::after-request="if(event.detail.successful && !event.detail.xhr.responseText.includes('aviso erro')){this.reset(); this.querySelector('.anexar').dataset.n = ''; document.getElementById('sem-ordens')?.remove(); document.getElementById('ordens').lastElementChild?.scrollIntoView({behavior:'smooth'})}">
     <select name="empresa" required>
       <option value="" disabled {{ 'selected' if not empresa }}>Para qual empresa?</option>
       {% for e in empresas %}<option value="{{ e.slug }}" {{ 'selected' if empresa == e.slug }}>{{ e.nome }}</option>{% endfor %}
@@ -23,6 +23,9 @@
     </select>
     <textarea name="texto" rows="3" required placeholder="Ex.: Monte 3 posts para o Instagram desta semana sobre o tratamento X"
       onkeydown="if(event.key==='Enter' && (event.ctrlKey||event.metaKey)){this.form.requestSubmit()}"></textarea>
+    <label class="anexar" title="fotos (PNG, JPG, WEBP) ou documentos (PDF, Word, Excel, PowerPoint, TXT, CSV) — até 10, 15 MB cada">📎 Anexar
+      <input type="file" name="anexos" multiple accept="image/png,image/jpeg,image/webp,.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json"
+        onchange="this.parentElement.dataset.n = this.files.length ? this.files.length + ' arquivo(s)' : ''"></label>
     <button type="submit">Enviar <small>(Ctrl+Enter)</small></button>
   </form>
 </div>

@@ -6,6 +6,8 @@
     {% else %}
     <div class="meta">Você → {{ o.empresa.nome|curto if o.empresa else "sem empresa" }} · {{ o.raiz.criado_em|data }}</div>
     <div class="texto-simples">{{ o.raiz.instrucao }}</div>
+    {% set anexos = (o.raiz.contexto_json or {}).get('anexos') or [] %}
+    {% if anexos %}<div class="anexos">{% for a in anexos %}{% if a.tipo == 'imagem' %}<a href="{{ a.arquivo|url_arquivo }}" target="_blank"><img src="{{ a.arquivo|url_arquivo }}" alt="{{ a.nome }}" loading="lazy"></a>{% else %}<a class="arquivo" href="{{ a.arquivo|url_arquivo }}" target="_blank" title="{{ a.aviso or '' }}">📄 {{ a.nome }}{% if a.aviso %} ⚠️{% endif %}</a>{% endif %}{% endfor %}</div>{% endif %}
     {% endif %}
   </div>
   <div class="msg supervisor">
