@@ -475,3 +475,17 @@ def test_sem_aprovacao_nada_sai_mesmo_com_liberacao_registrada(sistema, config):
     with orq.sessoes() as s:
         assert s.get(Aprovacao, aid).status == "pendente" and s.get(Aprovacao, aid).executado_em is None
     assert "desligada" in cliente.get("/sistema").text
+
+
+def test_empresa_escolhida_vale_para_todas_as_telas_ate_trocar(sistema):
+    orq, cliente, cab, _ = sistema
+    assert 'value="" selected>Todas' in cliente.get("/tarefas").text
+    cliente.get("/aprovacoes?empresa=padaria-alfa")  # escolheu no filtro de uma tela
+    for url in ("/chat", "/tarefas", "/entregas", "/carteira", "/rotinas", "/memoria", "/aprovacoes"):
+        html = cliente.get(url).text
+        assert 'value="padaria-alfa" selected' in html, url
+    # atualização automática (HTMX) com empresa vazia não troca a seleção
+    cliente.get("/tarefas/fragmento?empresa=", headers={"HX-Request": "true"})
+    assert 'value="padaria-alfa" selected' in cliente.get("/chat").text
+    cliente.get("/chat?empresa=")  # escolheu "Todas"
+    assert 'value="" selected>Todas' in cliente.get("/entregas").text

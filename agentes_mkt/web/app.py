@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
@@ -164,6 +164,26 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
     tpl.env.filters["url_arquivo"] = url_arquivo
     tpl.env.tests["lower_pdf"] = lambda v: str(v).lower().endswith(".pdf")
 
+    COOKIE_EMPRESA = "empresa_atual"
+
+    @app.middleware("http")
+    async def empresa_atual(request: Request, call_next):
+        """A empresa escolhida vale para todas as telas até você escolher outra (guardada num cookie local).
+        Escolher = abrir uma tela com ?empresa=... (filtro ou seletor do topo); vazio = Todas as empresas."""
+        if request.method != "GET" or request.url.path.startswith("/static"):
+            return await call_next(request)
+        params = parse_qsl(request.scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True)
+        escolhida = next((v for k, v in reversed(params) if k == "empresa"), None)
+        guardada = request.cookies.get(COOKIE_EMPRESA)
+        if escolhida is None and guardada is not None:  # tela aberta sem dizer a empresa: usa a selecionada
+            request.scope["query_string"] = urlencode([*params, ("empresa", guardada)]).encode("latin-1")
+        resposta = await call_next(request)
+        # só uma escolha sua muda a seleção (atualizações automáticas da tela, via HTMX, não mexem nela)
+        if escolhida is not None and escolhida != guardada and not request.headers.get("hx-request") \
+                and re.fullmatch(r"[a-z0-9-]{0,80}", escolhida):
+            resposta.set_cookie(COOKIE_EMPRESA, escolhida, max_age=400 * 24 * 3600, httponly=True, samesite="strict")
+        return resposta
+
     @app.middleware("http")
     async def so_local(request: Request, call_next):
         bruto = request.headers.get("host") or ""
@@ -206,8 +226,10 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
     def pagina(request: Request, nome: str, ctx: dict[str, Any], status: int = 200) -> HTMLResponse:
         with sessao() as s:
             pend = s.scalar(select(func.count(Aprovacao.id)).where(Aprovacao.status == "pendente")) or 0
+            todas = [(e.slug, e.nome) for e in empresas_ativas(s)]
+        atual = dict(parse_qsl(request.scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True)).get("empresa", "")
         base = {"request": request, "aba": nome.split("/")[0].split(".")[0], "pendentes_aprovacao": pend,
-                "versao": estado.versao}
+                "versao": estado.versao, "empresas_topo": todas, "empresa_atual": atual}
         return tpl.TemplateResponse(request, nome, {**base, **ctx}, status_code=status)
 
     def erro(request: Request, mensagem: str) -> HTMLResponse:

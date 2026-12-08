@@ -195,3 +195,6 @@ div.fiel.md { background: #fbfaf7; border: 1px dashed var(--linha); border-radiu
   font-size: .8rem; border-radius: 999px; min-width: 1.5rem; text-align: center; padding: .05rem .4rem; }
 
 .status-decisao.nao-saiu { color: #b42318; font-weight: 600; }
+
+.empresa-atual { margin-left: auto; font-size: .9em; white-space: nowrap; }
+.empresa-atual select { margin-left: .4em; font-weight: 600; }

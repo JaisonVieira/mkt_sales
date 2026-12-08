@@ -28,6 +28,11 @@
     <a href="/custos" class="{{ 'ativo' if aba == 'custos' }}">Custos</a>
     <a href="/sistema" class="{{ 'ativo' if aba == 'sistema' }}">Sistema</a>
   </nav>
+  {% if empresas_topo %}<label class="empresa-atual" title="vale para todas as telas até você escolher outra">Empresa
+    <select onchange="const u = new URL(location.href); u.searchParams.set('empresa', this.value); location.href = u.toString()">
+      <option value="" {{ 'selected' if not empresa_atual }}>Todas</option>
+      {% for slug, nome in empresas_topo %}<option value="{{ slug }}" {{ 'selected' if empresa_atual == slug }}>{{ nome }}</option>{% endfor %}
+    </select></label>{% endif %}
 </header>
 <div id="avisos"></div>
 <main>{% block conteudo %}{% endblock %}</main>
