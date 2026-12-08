@@ -198,11 +198,9 @@ def _achar_fonte(nomes: list[str]) -> Path | None:
     for pasta in _PASTAS_FONTES:
         if not pasta.is_dir():
             continue
-        for p in pasta.rglob("*"):
-            if p.suffix.lower() in (".ttf", ".otf") and p.name.lower() in alvos:
-                achado = p
-                break
-        if achado:
+        candidatos = [p for p in pasta.rglob("*") if p.suffix.lower() in (".ttf", ".otf") and p.name.lower() in alvos]
+        if candidatos:  # respeita a ordem de preferência (ex.: o arquivo Bold antes do Regular)
+            achado = min(candidatos, key=lambda p: alvos.index(p.name.lower()))
             break
     _cache_fontes[chave] = achado
     return achado
@@ -211,9 +209,10 @@ def _achar_fonte(nomes: list[str]) -> Path | None:
 def fonte_arquivo(preferidas: list[str], negrito: bool) -> Path | None:
     nomes = []
     for f in preferidas:
-        base = re.sub(r"\s+", "", f)
-        nomes += [f"{base}-Bold.ttf", f"{base}Bold.ttf", f"{base}-bold.ttf"] if negrito else []
-        nomes += [f"{base}.ttf", f"{base}-Regular.ttf", f"{base}.otf", f"{base}-Regular.otf"]
+        for base in dict.fromkeys((re.sub(r"\s+", "", f), re.sub(r"\s+", "-", f.strip()))):  # "Sofia Pro" → SofiaPro, Sofia-Pro
+            for ext in (".ttf", ".otf"):
+                nomes += [f"{base}-Bold{ext}", f"{base}Bold{ext}", f"{base}-bold{ext}", f"{base}-Display-Bold{ext}"] if negrito else []
+                nomes += [f"{base}{ext}", f"{base}-Regular{ext}", f"{base}-Display-Regular{ext}"]
     return _achar_fonte(nomes) or _achar_fonte(_PADRAO[negrito])
 
 
