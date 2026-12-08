@@ -36,6 +36,7 @@ class CanaisFalsos:
         self.pedidos: list[dict] = []
         self.permissoes = ["pages_manage_posts", "pages_read_engagement", "pages_show_list", "instagram_basic",
                            "instagram_content_publish"]
+        self.tarefas = ["MANAGE", "CREATE_CONTENT", "MODERATE"]
 
     def transporte(self, servico, slug):
         def tratar(req: httpx.Request) -> httpx.Response:
@@ -57,16 +58,21 @@ class CanaisFalsos:
             return httpx.Response(200, json={"display_phone_number": "+55 11 3333-0000", "verified_name": "Padaria Alfa"})
         if servico == "meta":
             auth = req.headers.get("authorization", "")
-            if p.endswith("/me") and "fields" in req.url.params:
-                return httpx.Response(200, json={"id": "pag" if auth == "Bearer tok-pagina" else "usuario1"})
+            campos = req.url.params.get("fields", "")
+            if p.endswith("/me") and campos:
+                return httpx.Response(200, json={"id": "pag" if auth == "Bearer tok-pagina" else "usuario1", "name": "X"})
             if p.endswith("/me/permissions"):
                 return httpx.Response(200, json={"data": [{"permission": n, "status": "granted"} for n in self.permissoes]})
-            if p.endswith("/pag") and req.url.params.get("fields") == "access_token":
-                if "pages_manage_posts" not in self.permissoes:
-                    return httpx.Response(200, json={"id": "pag"})
-                return httpx.Response(200, json={"access_token": "tok-pagina", "id": "pag"})
-            if p.endswith("/pag") and "tasks" in req.url.params.get("fields", ""):
-                return httpx.Response(200, json={"id": "pag", "name": "Padaria", "tasks": ["CREATE_CONTENT", "MANAGE"]})
+            if p.endswith("/me/accounts"):
+                return httpx.Response(200, json={"data": [
+                    {"id": "outra", "name": "Outra", "tasks": ["ANALYZE"], "access_token": "tok-outra"},
+                    {"id": "pag", "name": "Padaria", "tasks": self.tarefas, "access_token": "tok-pagina",
+                     "instagram_business_account": {"id": "ig", "username": "padaria"}}]})
+            if p.endswith("/pag") and "tasks" in campos:  # como a Meta real: Página não tem o campo tasks
+                return httpx.Response(400, json={"error": {"code": 100, "message": "(#100) Tried accessing nonexisting field (tasks)"}})
+            if p.endswith("/pag") and campos:
+                return httpx.Response(200, json={"id": "pag", "name": "Padaria",
+                                                 "instagram_business_account": {"id": "ig", "username": "padaria"}})
             if req.method == "POST" and re.search(r"/pag/(feed|photos)$", p) and auth != "Bearer tok-pagina":
                 return httpx.Response(403, json={"error": {"code": 200, "message": "(#200) The permission(s) publish_actions are not available. It has been deprecated."}})
             if p.endswith("/photos"):
@@ -448,7 +454,7 @@ def test_tela_conexoes_mostra_canais_e_teste(config, web):
         assert t in html
     assert "wa-padaria" not in html and "abcd efgh" not in html, "segredos nunca voltam para a tela"
     r = cliente.post("/empresas/padaria-alfa/conexoes/testar", headers=cab).text
-    assert "✅ WhatsApp" in r and "+55 11 3333-0000" in r and "Instagram @padaria" in r and "ID pag" in r and "permissões OK" in r and "pode publicar" in r and "usuário &#39;Jaison&#39;" in r
+    assert "✅ WhatsApp" in r and "+55 11 3333-0000" in r and "Instagram @padaria" in r and "ID pag" in r and "CREATE_CONTENT" in r and "pronto para publicar no Facebook e no Instagram" in r and "usuário &#39;Jaison&#39;" in r
     r = cliente.post("/empresas/escritorio-beta/conexoes/testar", headers=cab).text
     assert "⚪ WhatsApp (Cloud API oficial): não configurado" in r
 
@@ -512,7 +518,7 @@ def test_facebook_publica_com_token_da_pagina_e_explica_falta_de_permissao(confi
     assert "meta-padaria" not in res["mensagem"] and "tok-pagina" not in res["mensagem"]
     assert len([p for p in ch.de("meta") if p["metodo"] == "POST"]) == 1, "nada foi publicado"
     from agentes_mkt.canais import meta
-    with pytest.raises(canais.ErroCanal, match="FALTAM: pages_manage_posts, pages_read_engagement"):
+    with pytest.raises(canais.ErroCanal, match="Facebook: falta permissão pages_manage_posts"):
         meta.testar(config, "padaria-alfa")
 
 
@@ -522,3 +528,33 @@ def test_erros_da_meta_viram_instrucao():
 
     assert "expirou" in str(_explicar(ErroCanal("Facebook respondeu 401: Session has expired (código 190)", 401)))
     assert "token de usuário" in str(_explicar(ErroCanal("(#200) publish_actions deprecated (código 200)", 403)))
+
+
+def test_diagnostico_meta_token_de_pagina_instagram_errado_e_papel_sem_criar(config, ch, monkeypatch, caplog):
+    from agentes_mkt.canais import meta
+
+    # token salvo já é o da página: nunca pede "tasks" à Página (a Meta responde #100)
+    monkeypatch.setenv("META_TOKEN__PADARIA_ALFA", "tok-pagina")
+    r = meta.testar(config, "padaria-alfa")
+    assert "token da página" in r and "Instagram @padaria (ID ig)" in r
+    assert not any("tasks" in p["params"].get("fields", "") and p["caminho"].endswith("/pag") for p in ch.pedidos)
+
+    # token de usuário, mas INSTAGRAM_ID salvo não é o da página e o papel não cria conteúdo
+    monkeypatch.setenv("META_TOKEN__PADARIA_ALFA", "meta-padaria")
+    monkeypatch.setenv("INSTAGRAM_ID__PADARIA_ALFA", "999")
+    ch.tarefas = ["ANALYZE"]
+    with pytest.raises(canais.ErroCanal) as e:
+        meta.testar(config, "padaria-alfa")
+    assert "CREATE_CONTENT" in str(e.value) and "INSTAGRAM_ID salvo (999)" in str(e.value)
+
+    # erro da Meta é registrado com endpoint, tipo de token e código, sem o token
+    monkeypatch.setenv("FACEBOOK_PAGINA_ID__PADARIA_ALFA", "nao-existe")
+    with pytest.raises(canais.ErroCanal, match="não está entre as páginas"):
+        meta.testar(config, "padaria-alfa")
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="agentes"):
+        c = meta._cli(config, "padaria-alfa", "meta-padaria")
+        with c, pytest.raises(canais.ErroCanal, match=r"\[GET /pag, token de página\]"):
+            meta._q(c, "get", "Facebook", "/pag", "de página", params={"fields": "id,tasks"})
+    assert "GET /pag (token de página) → HTTP 400, código Meta 100" in caplog.text
+    assert "meta-padaria" not in caplog.text and "tok-pagina" not in caplog.text
