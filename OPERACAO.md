@@ -16,6 +16,10 @@ Como usar e manter o sistema no dia a dia. Os comandos rodam na pasta do program
    a sua ordem disse quando publicar (ex.: "publicar dia 10 às 9h"). Ao **Rejeitar**, escreva o motivo: o item
    volta para o **Supervisor**, que analisa o motivo e manda o agente certo refazer (a versão nova volta para
    Aprovações), e o motivo vira aprendizado da empresa. Se não quiser a peça, diga isso no motivo.
+   Item aprovado que **não saiu** (erro, canal não ligado, atrasado) fica marcado em vermelho e a tarefa não
+   aparece como concluída: filtro **Aprovadas que NÃO saíram**. Ali você pode **Tentar de novo**, **↩️ Reativar**
+   (volta para Pendentes para revisar e aprovar de novo) ou **🗑️ Excluir** (some da Caixa; nada é enviado).
+   O que já foi publicado ou enviado não pode ser excluído.
 4. **Acompanhar:** **Quadro** (o que cada agente está fazendo), **Entregas** (tudo que já foi produzido),
    **Custos** (gasto por empresa e dia).
 5. **Desligar:** botão **Desligar** na tela Sistema (ou `uv run agentes desligar`). Desligar o computador com o

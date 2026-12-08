@@ -193,3 +193,5 @@ div.fiel.md { background: #fbfaf7; border: 1px dashed var(--linha); border-radiu
 .carrossel img.arte { max-width: 220px; margin: 0; }
 .carrossel figcaption { position: absolute; top: .35rem; left: .35rem; background: rgba(0,0,0,.65); color: #fff;
   font-size: .8rem; border-radius: 999px; min-width: 1.5rem; text-align: center; padding: .05rem .4rem; }
+
+.status-decisao.nao-saiu { color: #b42318; font-weight: 600; }

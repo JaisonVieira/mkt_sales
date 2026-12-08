@@ -1,12 +1,12 @@
 {% set a = i.a %}{% set p = i.p %}
 <article class="aprovacao estado-{{ a.status }}" id="ap-{{ a.id }}">
   <header>
-    {% if a.status == 'pendente' %}<input type="checkbox" name="ids" value="{{ a.id }}" form="lote" aria-label="marcar">{% endif %}
+    {% if not a.executado_em %}<input type="checkbox" name="ids" value="{{ a.id }}" form="lote" aria-label="marcar">{% endif %}
     <b>#{{ a.id }} · {{ a.acao_externa|replace('_', ' ') }}</b>
     <span class="etiqueta" title="{{ i.empresa.nome if i.empresa }}">{{ i.empresa.nome|curto if i.empresa else '?' }}</span>
     {% if p.agente %}<span class="meta">por {{ p.agente }}{% if p.tarefa_id %} · <a href="/tarefas/{{ p.tarefa_id }}">T-{{ p.tarefa_id }}</a>{% endif %}</span>{% endif %}
     <span class="meta">{{ a.criado_em|data }}</span>
-    {% if a.status != 'pendente' %}<span class="status-decisao">{{ {'aprovada': '✅ aprovada', 'rejeitada': '❌ rejeitada', 'cancelada': '⛔ cancelada'}.get(a.status, a.status) }}{% if a.aprovado_por %} <span class="etiqueta auto" title="aprovado sem passar por você">🤖 pela {{ a.aprovado_por|replace(':', ' #') }}</span>{% endif %}{% if a.payload_original %} (editada){% endif %} {{ a.decidido_em|data }}{% if a.status == 'rejeitada' and a.acao_externa != 'consolidar_memoria' %} · voltou para o Supervisor refazer{% endif %}</span>{% endif %}
+    {% if a.status != 'pendente' %}{% set st_exec = (a.resultado_execucao or {}).get('status') %}<span class="status-decisao{{ ' nao-saiu' if a.status == 'aprovada' and not a.executado_em and st_exec in ('erro', 'atrasada', 'aguardando_canal') }}">{% if a.status == 'aprovada' and a.executado_em %}✅ aprovada e {{ 'publicada' if a.acao_externa.startswith('publicar') else 'executada' }}{% elif a.status == 'aprovada' %}{{ {'erro': '⚠️ aprovada, mas NÃO saiu (erro)', 'agendada': '🕒 aprovada, agendada', 'atrasada': '⏰ aprovada, atrasada (não saiu)', 'aguardando_canal': '⏸ aprovada, canal não ligado (não saiu)'}.get(st_exec, '✅ aprovada') }}{% else %}{{ {'rejeitada': '❌ rejeitada', 'cancelada': '⛔ cancelada'}.get(a.status, a.status) }}{% endif %}{% if a.aprovado_por %} <span class="etiqueta auto" title="aprovado sem passar por você">🤖 pela {{ a.aprovado_por|replace(':', ' #') }}</span>{% endif %}{% if a.payload_original %} (editada){% endif %} {{ a.decidido_em|data }}{% if a.status == 'rejeitada' and a.acao_externa != 'consolidar_memoria' %} · voltou para o Supervisor refazer{% endif %}</span>{% endif %}
   </header>
   {% if aviso %}<div class="aviso">{{ aviso }}</div>{% endif %}
   {% if a.acao_externa in ('crm_excluir', 'crm_mesclar') %}<div class="aviso erro">⚠️ Irreversível: depois de aprovado não dá para desfazer no CRM.</div>{% endif %}
@@ -61,16 +61,24 @@
       <input name="comentario" required placeholder="Por que rejeitar? O Supervisor usa o motivo para mandar refazer">
       <button class="perigo">❌ Rejeitar</button>
     </form>
+    <button class="mini secundario" hx-post="/aprovacoes/{{ a.id }}/excluir" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML" hx-confirm="Excluir sem decidir? Nada será enviado e o Supervisor não refaz." title="tira da Caixa sem aprovar nem rejeitar">🗑️</button>
   </div>
   {% elif a.status == 'aprovada' and not a.executado_em %}
   {% set st = (a.resultado_execucao or {}).get('status') %}
-  {% if st in ('erro', 'agendada', 'atrasada', 'aguardando_canal') %}
   <div class="acoes">
+  {% if st in ('erro', 'agendada', 'atrasada', 'aguardando_canal') %}
     {% if st == 'erro' %}<button hx-post="/aprovacoes/{{ a.id }}/executar" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML">Tentar executar de novo</button>
     {% elif st in ('agendada', 'atrasada') %}<button hx-post="/aprovacoes/{{ a.id }}/executar" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML" hx-confirm="Publicar agora, sem esperar o horário?">🚀 Publicar agora</button>{% endif %}
     <button class="secundario" hx-post="/aprovacoes/{{ a.id }}/cancelar" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML" hx-confirm="Cancelar? Nada será enviado ou publicado.">Cancelar {{ 'publicação' if a.acao_externa.startswith('publicar') else 'envio' }}</button>
-  </div>
   {% endif %}
+    <button class="secundario" hx-post="/aprovacoes/{{ a.id }}/reativar" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML" title="volta para Pendentes: você revisa, edita e aprova de novo">↩️ Reativar</button>
+    <button class="secundario" hx-post="/aprovacoes/{{ a.id }}/excluir" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML" hx-confirm="Excluir este item da Caixa? Nada será enviado.">🗑️ Excluir</button>
+  </div>
+  {% elif a.status in ('cancelada', 'rejeitada') and not a.executado_em %}
+  <div class="acoes">
+    {% if a.status == 'cancelada' %}<button class="secundario" hx-post="/aprovacoes/{{ a.id }}/reativar" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML">↩️ Reativar</button>{% endif %}
+    <button class="secundario" hx-post="/aprovacoes/{{ a.id }}/excluir" hx-target="#ap-{{ a.id }}" hx-swap="outerHTML" hx-confirm="Excluir este item da Caixa?">🗑️ Excluir</button>
+  </div>
   {% endif %}
   {% endif %}
 </article>

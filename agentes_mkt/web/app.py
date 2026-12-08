@@ -32,7 +32,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markdown_it import MarkdownIt
 from markupsafe import Markup
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from .. import agendador, aprovacao as cx, arte, backup
 from .. import perfis
@@ -47,7 +47,7 @@ HOSTS_LOCAIS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 
 STATUS_ROTULO = {
     "pendente": ("⏳", "Na fila"), "executando": ("🔄", "Executando"), "aguardando_revisao": ("👀", "Em revisão"),
-    "aguardando_aprovacao": ("🟡", "Aguardando aprovação"), "concluida": ("✅", "Concluída"),
+    "aguardando_aprovacao": ("🟡", "Aguardando aprovação ou saída"), "concluida": ("✅", "Concluída"),
     "falhou": ("❌", "Falhou"), "cancelada": ("⛔", "Cancelada"),
 }
 COLUNAS_QUADRO = ["pendente", "executando", "aguardando_revisao", "aguardando_aprovacao", "concluida", "falhou", "cancelada"]
@@ -244,12 +244,15 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
     def dados_ordem(s, raiz: Tarefa, empresas: dict[int, Empresa]) -> dict[str, Any]:
         filhas = s.scalars(select(Tarefa).where(Tarefa.tarefa_pai_id == raiz.id).order_by(Tarefa.id)).all()
         ids = [raiz.id] + [f.id for f in filhas]
-        aprov = [a for a in s.scalars(select(Aprovacao).where(Aprovacao.status == "pendente"))
-                 if (a.payload_json or {}).get("ordem_id") == raiz.id or (a.payload_json or {}).get("tarefa_id") in ids]
+        da_ordem = [a for a in s.scalars(select(Aprovacao).where(or_(
+                        Aprovacao.status == "pendente", and_(Aprovacao.status == "aprovada", Aprovacao.executado_em.is_(None)))))
+                    if (a.payload_json or {}).get("ordem_id") == raiz.id or (a.payload_json or {}).get("tarefa_id") in ids]
+        aprov = [a for a in da_ordem if a.status == "pendente"]
+        nao_sairam = [a for a in da_ordem if a.status == "aprovada"]
         custo = s.scalar(select(func.coalesce(func.sum(LogExecucao.custo_usd), 0)).where(LogExecucao.tarefa_id.in_(ids)))
         resposta = raiz.entregas[-1].conteudo if raiz.entregas and raiz.status in FINAIS else None
         return {"raiz": raiz, "filhas": filhas, "empresa": empresas.get(raiz.empresa_id), "aprovacoes": len(aprov),
-                "custo": custo or 0, "resposta": resposta, "final": raiz.status in FINAIS}
+                "nao_sairam": len(nao_sairam), "custo": custo or 0, "resposta": resposta, "final": raiz.status in FINAIS}
 
     @app.get("/chat", response_class=HTMLResponse)
     def chat(request: Request, empresa: str = ""):
@@ -515,6 +518,8 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
                 q = q.where(Aprovacao.empresa_id == eid)
             if status == "aguardando":  # aprovados que ainda não saíram (agendados, atrasados, com erro, sem canal)
                 q = q.where(Aprovacao.status == "aprovada", Aprovacao.executado_em.is_(None))
+            elif status == "publicadas":
+                q = q.where(Aprovacao.executado_em.is_not(None))
             elif status != "todas":
                 q = q.where(Aprovacao.status == status)
             itens = s.scalars(q.order_by(Aprovacao.id.desc() if status != "pendente" else Aprovacao.id).limit(200)).all()
@@ -556,6 +561,10 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
                     cx.aprovar(estado.amb, aid)
                 elif acao == "rejeitar":
                     cx.rejeitar(estado.amb, aid, comentario)
+                elif acao == "reativar":
+                    cx.reativar(estado.amb, aid)
+                elif acao == "excluir":
+                    cx.remover_da_caixa(estado.amb, aid)
             except cx.ErroAprovacao as e:
                 erros.append(f"#{aid}: {e}")
         if erros:
@@ -588,6 +597,22 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
         except cx.ErroAprovacao as e:
             return cartao(request, aid, aviso=str(e))
         return cartao(request, aid)
+
+    @app.post("/aprovacoes/{aid}/reativar", response_class=HTMLResponse, dependencies=protegido)
+    def aprovacao_reativar(request: Request, aid: int):
+        try:
+            cx.reativar(estado.amb, aid)
+        except cx.ErroAprovacao as e:
+            return cartao(request, aid, aviso=str(e))
+        return cartao(request, aid, aviso="Reativado: está de novo em Pendentes. Revise (ou edite) e aprove.")
+
+    @app.post("/aprovacoes/{aid}/excluir", response_class=HTMLResponse, dependencies=protegido)
+    def aprovacao_excluir(request: Request, aid: int):
+        try:
+            cx.remover_da_caixa(estado.amb, aid)
+        except cx.ErroAprovacao as e:
+            return cartao(request, aid, aviso=str(e))
+        return HTMLResponse("")
 
     @app.post("/aprovacoes/{aid}/executar", response_class=HTMLResponse, dependencies=protegido)
     def aprovacao_executar(request: Request, aid: int):

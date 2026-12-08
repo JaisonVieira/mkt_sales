@@ -114,6 +114,51 @@ def test_previa_fiel_mostra_texto_final_do_gua_destino_e_horario(sistema):
 
 
 # --------------------------------------------------------------------------- Caixa de Aprovação
+def test_aprovado_que_nao_saiu_nao_fica_concluido_e_pode_ser_reativado_ou_excluido(sistema, config):
+    orq, cliente, cab, app = sistema
+    _, aid = ordem_com_aprovacao(orq, cliente, cab)
+    amb = app.state.estado.amb
+    with orq.sessoes.begin() as s:  # aprovado, mas sem canal / com erro: não saiu
+        a = s.get(Aprovacao, aid)
+        a.payload_json = {**a.payload_json, "payload": {**a.payload_json["payload"], "horario": ""}}
+    cliente.post(f"/aprovacoes/{aid}/aprovar", headers=cab)
+    with orq.sessoes() as s:
+        a = s.get(Aprovacao, aid)
+        assert a.status == "aprovada" and a.executado_em is None
+        dono = cx._tarefa_de(s, a)
+        assert dono.status == "aguardando_aprovacao", "não saiu: não pode aparecer como concluída"
+        dono_id = dono.id
+    html = cliente.get("/aprovacoes?status=aguardando").text
+    assert "NÃO saiu" in html or "não saiu" in html
+    assert "Reativar" in html and "Excluir" in html
+    # dados antigos: concluída por engano volta a "aguardando" na reconciliação
+    with orq.sessoes.begin() as s:
+        s.get(Tarefa, dono_id).status = "concluida"
+    assert cx.reconciliar_tarefas(orq.sessoes) == 1
+    # reativar: volta para Pendentes
+    r = cliente.post(f"/aprovacoes/{aid}/reativar", headers=cab)
+    assert "Reativado" in r.text
+    with orq.sessoes() as s:
+        assert s.get(Aprovacao, aid).status == "pendente"
+    # excluir: some da Caixa e a tarefa fecha
+    assert cliente.post(f"/aprovacoes/{aid}/excluir", headers=cab).text == ""
+    with orq.sessoes() as s:
+        assert s.get(Aprovacao, aid) is None and s.get(Tarefa, dono_id).status == "concluida"
+
+
+def test_publicado_nao_pode_ser_excluido_nem_reativado(sistema):
+    orq, cliente, cab, app = sistema
+    _, aid = ordem_com_aprovacao(orq, cliente, cab)
+    with orq.sessoes.begin() as s:
+        a = s.get(Aprovacao, aid)
+        a.status, a.executado_em = "aprovada", a.criado_em
+    amb = app.state.estado.amb
+    with pytest.raises(cx.ErroAprovacao, match="já saiu"):
+        cx.remover_da_caixa(amb, aid)
+    with pytest.raises(cx.ErroAprovacao, match="já saiu"):
+        cx.reativar(amb, aid)
+
+
 def test_editar_e_aprovar_grava_payload_editado_e_memoria(sistema):
     orq, cliente, cab, _ = sistema
     _, aid = ordem_com_aprovacao(orq, cliente, cab)
@@ -126,7 +171,8 @@ def test_editar_e_aprovar_grava_payload_editado_e_memoria(sistema):
         assert a.resultado_execucao["status"] == "agendada" and a.executado_em is None  # amanhã 7h: espera o horário
         m = s.scalars(select(Memoria).where(Memoria.origem == "edicao")).one()
         assert "sem hashtag" in m.conteudo and m.empresa_id == a.empresa_id
-        assert all(t.status != "aguardando_aprovacao" for t in s.scalars(select(Tarefa)))
+        # agendado ainda não saiu: a tarefa não fica "concluída" antes de publicar
+        assert not any(t.status == "concluida" and t.agente == "GUA" for t in s.scalars(select(Tarefa)))
     # decidir de novo não é permitido
     r = cliente.post(f"/aprovacoes/{aid}/rejeitar", data={"comentario": "x"}, headers=cab)
     assert "já foi decidido" in r.text

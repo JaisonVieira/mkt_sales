@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .config import Config
@@ -428,6 +428,7 @@ def executar_acao_aprovada(amb: Ambiente, aprovacao_id: int, forcar_agora: bool 
             a.resultado_execucao = {"status": "erro", "mensagem": str(e)[:500]}
             return a.resultado_execucao
         a.resultado_execucao, a.executado_em = resultado, agora()
+        _fechar_tarefa_se_decidida(s, _tarefa_de(s, a))
         return resultado
 
 
@@ -442,14 +443,62 @@ def _tarefa_de(s: Session, a: Aprovacao) -> Tarefa | None:
     return None
 
 
+def _em_aberto(s: Session) -> list[Aprovacao]:
+    """Itens que ainda não terminaram: pendentes ou aprovados que não saíram (erro, agendado, sem canal...)."""
+    return list(s.scalars(select(Aprovacao).where(or_(
+        Aprovacao.status == "pendente", and_(Aprovacao.status == "aprovada", Aprovacao.executado_em.is_(None))))))
+
+
 def _fechar_tarefa_se_decidida(s: Session, t: Tarefa | None) -> None:
+    """A tarefa só fica 'concluída' quando nada dela está pendente nem aprovado sem ter saído."""
     if t is None or t.status != "aguardando_aprovacao":
         return
     s.flush()
-    pend = [a for a in s.scalars(select(Aprovacao).where(Aprovacao.status == "pendente"))
-            if (a.payload_json or {}).get("tarefa_id") == t.id]
-    if not pend:
+    abertos = [a for a in _em_aberto(s) if (x := _tarefa_de(s, a)) is not None and x.id == t.id]
+    if not abertos:
         t.status, t.concluido_em = "concluida", agora()
+
+
+def reconciliar_tarefas(sessoes: sessionmaker[Session]) -> int:
+    """Tarefas marcadas como concluídas com item aprovado que não saiu voltam a 'aguardando'. Retorna quantas."""
+    n = 0
+    with sessoes.begin() as s:
+        for a in _em_aberto(s):
+            t = _tarefa_de(s, a)
+            if t is not None and t.status == "concluida":
+                t.status, t.concluido_em = "aguardando_aprovacao", None
+                n += 1
+    return n
+
+
+def reativar(amb: Ambiente, aprovacao_id: int) -> None:
+    """Item aprovado que não saiu (erro, agendado, sem canal) ou cancelado volta para Pendentes: revise e aprove de novo."""
+    with amb.sessoes.begin() as s:
+        a = s.get(Aprovacao, aprovacao_id)
+        if a is None:
+            raise ErroAprovacao(f"item {aprovacao_id} não existe")
+        if a.executado_em is not None:
+            raise ErroAprovacao("este item já saiu (foi publicado/enviado): não dá para reativar")
+        if a.status not in ("aprovada", "cancelada"):
+            raise ErroAprovacao(f"só dá para reativar item aprovado que não saiu ou cancelado (este está {a.status})")
+        devolver_para_pendente(s, a, "Reativado por você: revise e aprove de novo.")
+        t = _tarefa_de(s, a)
+        if t is not None and t.status in ("concluida", "cancelada"):
+            t.status, t.concluido_em = "aguardando_aprovacao", None
+
+
+def remover_da_caixa(amb: Ambiente, aprovacao_id: int) -> None:
+    """Apaga da Caixa um item que nunca saiu (pendente, rejeitado, cancelado ou aprovado com erro/sem canal).
+    O que já foi publicado/enviado não pode ser apagado: é o histórico do que saiu em nome da empresa."""
+    with amb.sessoes.begin() as s:
+        a = s.get(Aprovacao, aprovacao_id)
+        if a is None:
+            raise ErroAprovacao(f"item {aprovacao_id} não existe")
+        if a.executado_em is not None:
+            raise ErroAprovacao("este item já saiu (foi publicado/enviado): fica no histórico e não pode ser excluído")
+        t = _tarefa_de(s, a)
+        s.delete(a)
+        _fechar_tarefa_se_decidida(s, t)
 
 
 def _resumo(payload: dict[str, Any], limite: int = 300) -> str:
@@ -511,6 +560,7 @@ def cancelar(amb: Ambiente, aprovacao_id: int) -> None:
             raise ErroAprovacao("só dá para cancelar o que foi aprovado e ainda não saiu")
         a.status = "cancelada"
         a.resultado_execucao = {**(a.resultado_execucao or {}), "status": "cancelada", "mensagem": "Cancelado por você; nada foi enviado."}
+        _fechar_tarefa_se_decidida(s, _tarefa_de(s, a))
 
 
 def rejeitar(amb: Ambiente, aprovacao_id: int, comentario: str) -> None:

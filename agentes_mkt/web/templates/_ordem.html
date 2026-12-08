@@ -23,5 +23,6 @@
       <div class="pensando">{% if o.raiz.status == 'pendente' and o.raiz.erro %}Tentando de novo: {{ o.raiz.erro[:200] }}{% elif o.filhas %}Os agentes estão trabalhando…{% else %}Planejando…{% endif %}</div>
     {% endif %}
     {% if o.aprovacoes %}<a class="botao amarelo" href="/aprovacoes">🟡 {{ o.aprovacoes }} item(ns) aguardando sua aprovação</a>{% endif %}
+    {% if o.nao_sairam %}<a class="botao" href="/aprovacoes?status=aguardando">⚠️ {{ o.nao_sairam }} aprovado(s) que ainda não saíram (erro, agendado ou sem canal)</a>{% endif %}
   </div>
 </div>

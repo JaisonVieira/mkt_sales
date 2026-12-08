@@ -28,6 +28,9 @@ class Orquestrador:
         self.conhecimento = conhecimento or Conhecimento(config)
         self.sessoes = sessoes or iniciar_banco(config)
         sincronizar_empresas(self.sessoes, self.conhecimento)
+        from .aprovacao import reconciliar_tarefas
+
+        reconciliar_tarefas(self.sessoes)  # concluídas com publicação que não saiu voltam a "aguardando"
         self.executor = Executor(config, self.conhecimento, self.sessoes, fabrica or Fabrica(config))
         self.intervalo_s = intervalo_s
         self._parar = threading.Event()
