@@ -395,3 +395,14 @@ def test_todas_as_telas_abrem_e_arquivos_nao_vaza_banco_nem_token(config):
     nome_backup = backup.listar(config)[0].caminho.relative_to(config.pasta_dados).as_posix()
     for caminho in ("sistema.db", "servidor.json", nome_backup, "logs/sistema.log"):
         assert cli.get(f"/arquivos/{caminho}").status_code == 404, caminho
+
+
+def test_config_local_com_caracteres_invisiveis_e_erro_legivel(tmp_path):
+    from agentes_mkt.config import ErroConfigLocal, _ler_local
+
+    f = tmp_path / "config.local.yaml"
+    f.write_text("﻿# comentário\n \nartes:\n  provedor_imagem: openai\n\tmax_imagens_por_dia_por_empresa: 5\n", encoding="utf-8")
+    assert _ler_local(f) == {"artes": {"provedor_imagem": "openai", "max_imagens_por_dia_por_empresa": 5}}
+    f.write_text("artes:\n  provedor_imagem: openai\n x: [\n", encoding="utf-8")
+    with pytest.raises(ErroConfigLocal, match="erro de formatação.*linha"):
+        _ler_local(f)

@@ -24,7 +24,7 @@ import os
 import sys
 from pathlib import Path
 
-from .config import carregar_config
+from .config import ErroConfigLocal, carregar_config
 from .conhecimento import Conhecimento
 
 
@@ -547,7 +547,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         return args.func(args)
-    except (KeyError, FileNotFoundError) as e:
+    except (KeyError, FileNotFoundError, ErroConfigLocal) as e:
         print(f"❌ {e.args[0] if e.args else e}")
         return 1
 

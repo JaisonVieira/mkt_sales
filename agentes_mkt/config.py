@@ -157,6 +157,33 @@ def credencial(nome: str, slug: str) -> str | None:
     return valor or None
 
 
+class ErroConfigLocal(ValueError):
+    pass
+
+
+# Caracteres invisíveis que entram ao copiar texto do navegador/chat e quebram o YAML.
+_INVISIVEIS = {"\ufeff": "", "\u200b": "", "\u200c": "", "\u200d": "", "\u2060": "", "\u00a0": " ", "\u202f": " ", "\t": "  "}
+
+
+def _ler_local(local: Path) -> dict:
+    texto = local.read_text(encoding="utf-8-sig")
+    for de, para in _INVISIVEIS.items():
+        texto = texto.replace(de, para)
+    try:
+        dados = yaml.safe_load(texto) or {}
+    except yaml.YAMLError as e:
+        marca = getattr(e, "problem_mark", None)
+        onde = f" (perto da linha {marca.line + 1})" if marca else ""
+        raise ErroConfigLocal(
+            f"O arquivo {local} está com erro de formatação{onde}: {getattr(e, 'problem', None) or e}.\n"
+            "Abra-o no Bloco de Notas, apague tudo e escreva de novo à mão, sem copiar e colar, por exemplo:\n"
+            "artes:\n  provedor_imagem: openai\n"
+            "('artes:' encostado na margem; a linha de baixo com 2 espaços, sem Tab). Salve e tente de novo.") from None
+    if not isinstance(dados, dict):
+        raise ErroConfigLocal(f"O arquivo {local} precisa ter 'nome: valor' (ex.: artes:), não um texto solto.")
+    return dados
+
+
 def carregar_config(raiz: Path | None = None, instalacao: Path | None = None) -> Config:
     """Lê config.yaml do código, mesclado com config.local.yaml da instalação (se houver).
 
@@ -172,5 +199,5 @@ def carregar_config(raiz: Path | None = None, instalacao: Path | None = None) ->
     dados = yaml.safe_load(arquivo.read_text(encoding="utf-8")) or {}
     local = instalacao / "config.local.yaml"
     if local.exists() and local.resolve() != arquivo.resolve():
-        dados = _mesclar(dados, yaml.safe_load(local.read_text(encoding="utf-8")) or {})
+        dados = _mesclar(dados, _ler_local(local))
     return Config(raiz=raiz, dados=dados, instalacao=instalacao)
