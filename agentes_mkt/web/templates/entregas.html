@@ -1,25 +1,33 @@
 {% extends "base.html" %}{% block titulo %}Entregas{% endblock %}
 {% block conteudo %}
 <h1>Biblioteca de entregas</h1>
+<p class="dica">O que os agentes produziram, na versão mais recente: posts, artes, mensagens, propostas, planos e pesquisas. Cada cartão mostra de qual ordem veio e a situação na Caixa de Aprovação. As respostas do Supervisor e as revisões do Guardião ficam em <b>Bastidores</b> (também aparecem no Chat).</p>
+{% set base_q = '&q=' ~ (filtros.q|urlencode) ~ ('&galeria=1' if filtros.galeria else '') %}
+<div class="abas">
+  <a href="?grupo={{ base_q }}" class="{{ 'ativo' if not filtros.grupo }}">Tudo <b>{{ contagem.values()|sum - contagem.bastidores }}</b></a>
+  {% for g, (rotulo, _) in grupos.items() %}<a href="?grupo={{ g }}{{ base_q }}" class="{{ 'ativo' if filtros.grupo == g }}">{{ rotulo }} <b>{{ contagem[g] }}</b></a>{% endfor %}
+  <a href="?grupo=bastidores{{ base_q }}" class="{{ 'ativo' if filtros.grupo == 'bastidores' }} secundaria">Bastidores <b>{{ contagem.bastidores }}</b></a>
+</div>
 <form method="get" class="filtros">
-  <select name="agente" onchange="this.form.submit()">
-    <option value="">Todos os agentes</option>
-    {% for a in agentes %}<option {{ 'selected' if filtros.agente == a }}>{{ a }}</option>{% endfor %}
-  </select>
+  <input type="hidden" name="grupo" value="{{ filtros.grupo }}">
   <input type="search" name="q" value="{{ filtros.q }}" placeholder="Buscar no texto…">
   <label><input type="checkbox" name="galeria" value="1" {{ 'checked' if filtros.galeria }} onchange="this.form.submit()"> só com artes</label>
-  <button type="submit" class="secundario">Filtrar</button>
+  <button type="submit" class="secundario">Buscar</button>
 </form>
-{% if not itens %}<p class="vazio">Nenhuma entrega encontrada.</p>{% endif %}
+{% if not dias %}<p class="vazio">Nenhuma entrega encontrada.</p>{% endif %}
+{% for dia, itens in dias %}
+<h2 class="dia">{{ dia }}</h2>
 <div class="grade">
 {% for i in itens %}
   <a class="cartao-entrega" href="/entregas/{{ i.e.id }}">
     {% set imgs = (i.e.anexos or [])|reject("lower_pdf")|list %}{% if imgs %}<img src="{{ imgs[0]|url_arquivo }}" alt="" loading="lazy">{% elif i.e.anexos %}<div class="icone-pdf">📄 PDF</div>{% endif %}
-    <div class="linha1"><b>{{ i.t.agente }}</b> · {{ i.e.tipo }} · v{{ i.e.versao }}</div>
+    <div class="linha1"><b>{{ i.agente }}</b>{% if i.e.versao > 1 %} · versão {{ i.e.versao }}{% endif %} · {{ i.e.criado_em|data('%H:%M') }}{% if not filtros.empresa and i.empresa %} · {{ i.empresa|curto }}{% endif %}</div>
+    <span class="situacao {{ i.situacao[1] }}">{{ i.situacao[0] }}</span>
     <div class="titulo">{{ i.t.titulo }}</div>
-    <div class="trecho">{{ i.e.conteudo[:220] }}{% if i.e.conteudo|length > 220 %}…{% endif %}</div>
-    <div class="meta">{{ empresas_map[i.t.empresa_id].nome|curto if i.t.empresa_id in empresas_map else "—" }} · {{ i.e.criado_em|data }}</div>
+    {% if i.ordem %}<div class="ordem-origem">Ordem: {{ i.ordem[:110] }}{% if i.ordem|length > 110 %}…{% endif %}</div>{% endif %}
+    <div class="trecho">{{ i.trecho }}</div>
   </a>
 {% endfor %}
 </div>
+{% endfor %}
 {% endblock %}

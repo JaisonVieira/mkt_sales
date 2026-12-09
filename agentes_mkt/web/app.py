@@ -65,6 +65,38 @@ def markdown(texto: Any) -> Markup:
     return Markup(html)
 
 
+NOME_AGENTE = {"SUP": "Supervisor", "EST": "Estrategista", "PES": "Pesquisador", "RED": "Redator", "ART": "Diretor de arte",
+               "SDR": "Prospecção", "PRE": "Pré-vendas", "ESP": "Especialista", "NUT": "Nutrição", "CRM": "CRM",
+               "ANA": "Analista", "GUA": "Guardião"}
+GRUPOS_ENTREGA = {"conteudo": ("Posts e artes", {"RED", "ART"}),
+                  "vendas": ("Vendas e mensagens", {"SDR", "PRE", "NUT", "CRM"}),
+                  "estrategia": ("Estratégia e pesquisa", {"EST", "PES", "ESP", "ANA"})}
+
+
+def grupo_do_agente(agente: str) -> str:
+    return next((g for g, (_, ags) in GRUPOS_ENTREGA.items() if agente in ags), "bastidores")
+
+
+def situacao_entrega(a: "Aprovacao | None") -> tuple[str, str]:
+    """(rótulo, classe css) da entrega na Caixa de Aprovação."""
+    if a is None:
+        return ("Sem aprovação (uso interno)", "neutro")
+    if a.status == "pendente":
+        return ("Aguardando sua aprovação", "pendente")
+    if a.status == "aprovada":
+        if a.executado_em:
+            return ("Publicado / enviado" if a.acao_externa.startswith(("publicar", "enviar")) else "Aprovado e feito", "ok")
+        return ("Aprovado, mas não saiu", "alerta")
+    return ({"rejeitada": "Rejeitado", "cancelada": "Cancelado"}.get(a.status, a.status), "neutro")
+
+
+def resumo_texto(texto: str, n: int = 200) -> str:
+    t = re.sub(r"[*_#`>]+", "", texto or "")
+    t = re.sub(r"^\s*(✅\s*)?Concluído:\s*", "", t.strip())
+    t = re.sub(r"\s+", " ", t)
+    return t[:n] + ("…" if len(t) > n else "")
+
+
 def data_local(d: datetime | None, formato: str = "%d/%m %H:%M") -> str:
     if not d:
         return ""
@@ -479,7 +511,11 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
 
     # ---- biblioteca de entregas ---------------------------------------------
     @app.get("/entregas", response_class=HTMLResponse)
-    def biblioteca(request: Request, empresa: str = "", agente: str = "", q: str = "", galeria: int = 0):
+    def biblioteca(request: Request, empresa: str = "", grupo: str = "", agente: str = "", q: str = "", galeria: int = 0):
+        """Última versão de cada entrega, separada por área (posts e artes, vendas, estratégia) e por dia,
+        com a situação na Caixa de Aprovação e a ordem de origem. Respostas do SUP e revisões do GUA
+        ficam em Bastidores (já aparecem no Chat)."""
+        grupo = grupo if grupo in GRUPOS_ENTREGA or grupo == "bastidores" else ""
         with sessao() as s:
             ultimas = select(func.max(Entrega.id)).group_by(Entrega.tarefa_id)
             consulta = select(Entrega, Tarefa).join(Tarefa, Entrega.tarefa_id == Tarefa.id).where(Entrega.id.in_(ultimas))
@@ -491,10 +527,48 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             if q.strip():
                 termo = f"%{q.strip()}%"
                 consulta = consulta.where(or_(Entrega.conteudo.ilike(termo), Tarefa.titulo.ilike(termo)))
-            linhas = s.execute(consulta.order_by(Entrega.id.desc()).limit(200)).all()
-            itens = [{"e": e, "t": t} for e, t in linhas if not galeria or e.anexos]
-            ctx = {"itens": itens, "empresas": empresas_ativas(s), "empresas_map": mapa_empresas(s),
-                   "agentes": config.codigos_agentes(), "filtros": {"empresa": empresa, "agente": agente, "q": q, "galeria": galeria}}
+            linhas = [(e, t) for e, t in s.execute(consulta.order_by(Entrega.criado_em.desc(), Entrega.id.desc()).limit(400)).all()
+                      if not galeria or e.anexos]
+            contagem = {g: 0 for g in [*GRUPOS_ENTREGA, "bastidores"]}
+            for _, t in linhas:
+                contagem[grupo_do_agente(t.agente)] += 1
+            linhas = [(e, t) for e, t in linhas
+                      if (grupo_do_agente(t.agente) == grupo if grupo else grupo_do_agente(t.agente) != "bastidores")][:200]
+            # situação na Caixa: a aprovação mais recente de qualquer versão da entrega
+            ids_tarefa = {t.id for _, t in linhas}
+            situacao: dict[int, Aprovacao] = {}
+            if ids_tarefa:
+                for a, tid in s.execute(select(Aprovacao, Entrega.tarefa_id).join(Entrega, Aprovacao.entrega_id == Entrega.id)
+                                        .where(Entrega.tarefa_id.in_(ids_tarefa)).order_by(Aprovacao.id)):
+                    situacao[tid] = a
+            # ordem de origem (tarefa-raiz)
+            pais = dict(s.execute(select(Tarefa.id, Tarefa.tarefa_pai_id)).all())
+            def raiz(tid: int) -> int:
+                vistos: set[int] = set()
+                while pais.get(tid) and tid not in vistos:
+                    vistos.add(tid)
+                    tid = pais[tid]
+                return tid
+            raizes = {t.id: raiz(t.id) for _, t in linhas}
+            titulos = dict(s.execute(select(Tarefa.id, Tarefa.titulo).where(Tarefa.id.in_(set(raizes.values())))).all()) if raizes else {}
+            emps = mapa_empresas(s)
+            hoje = datetime.now().astimezone().date()
+            dias: list[tuple[str, list[dict]]] = []
+            for e, t in linhas:
+                d = (e.criado_em if e.criado_em.tzinfo else e.criado_em.replace(tzinfo=timezone.utc)).astimezone().date()
+                rotulo = "Hoje" if d == hoje else "Ontem" if (hoje - d).days == 1 else d.strftime("%d/%m/%Y")
+                if not dias or dias[-1][0] != rotulo:
+                    dias.append((rotulo, []))
+                r = raizes[t.id]
+                dias[-1][1].append({
+                    "e": e, "t": t, "agente": NOME_AGENTE.get(t.agente, t.agente),
+                    "situacao": situacao_entrega(situacao.get(t.id)),
+                    "ordem": titulos.get(r, "") if r != t.id else "", "ordem_id": r,
+                    "empresa": emps[t.empresa_id].nome if t.empresa_id in emps else "",
+                    "trecho": resumo_texto(e.conteudo),
+                })
+            ctx = {"dias": dias, "contagem": contagem, "grupos": GRUPOS_ENTREGA,
+                   "filtros": {"empresa": empresa, "grupo": grupo, "agente": agente, "q": q, "galeria": galeria}}
         return pagina(request, "entregas.html", ctx)
 
     @app.get("/entregas/{eid}", response_class=HTMLResponse)
