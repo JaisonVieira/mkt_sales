@@ -35,3 +35,8 @@ packages = ["agentes_mkt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv]
+# Windows com Controle Inteligente de Aplicativos (Smart App Control) bloqueia o python.exe das builds
+# baixadas pelo uv; o Python oficial do python.org é assinado e passa. Usa o instalado, se houver.
+python-preference = "system"
