@@ -3,7 +3,6 @@
 <h1>Caixa de Aprovação</h1>
 <p class="dica">Nada é enviado, publicado ou gravado sem o seu clique. O que você vê aqui é exatamente o que será executado. Rejeições e edições viram aprendizado dos agentes desta empresa.</p>
 <form method="get" class="filtros">
-  {% include "_filtro_empresa.html" %}
   <select name="status" onchange="this.form.submit()">
     {% for v, r in [('pendente','Pendentes'),('aguardando','Aprovadas que NÃO saíram (erro, agendadas, sem canal)'),('publicadas','Publicadas / enviadas'),('aprovada','Aprovadas (todas)'),('rejeitada','Rejeitadas'),('cancelada','Canceladas'),('todas','Todas')] %}<option value="{{ v }}" {{ 'selected' if filtros.status == v }}>{{ r }}</option>{% endfor %}
   </select>

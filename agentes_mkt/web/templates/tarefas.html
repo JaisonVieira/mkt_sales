@@ -7,7 +7,6 @@
 </div>
 <form method="get" class="filtros">
   <input type="hidden" name="visao" value="{{ visao }}">
-  {% include "_filtro_empresa.html" %}
   {% if visao == 'status' %}
   <select name="agente" onchange="this.form.submit()">
     <option value="">Todos os agentes</option>

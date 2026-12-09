@@ -6,10 +6,14 @@
 <p class="dica">Cada rejeição sua (com o motivo) e cada edição antes de aprovar viram uma anotação da empresa. Os agentes leem estas anotações em toda tarefa da empresa (só da empresa da tarefa), com prioridade para as regras aprendidas e as suas notas.</p>
 
 <form class="filtros" method="get" action="/memoria">
+  {% if empresa_atual %}
+    {% if empresa == 'global' %}<input type="hidden" name="empresa" value="global"><span class="empresa-fixa">Memória <b>global</b> (todas as empresas) · <a href="/memoria">voltar para {{ empresa_atual_nome }}</a></span>
+    {% else %}{% include "_empresa_fixa.html" %} <a href="/memoria?empresa=global">ver memória global</a>{% endif %}
+  {% else %}
   <label>Empresa <select name="empresa" onchange="this.form.submit()">
     {% for e in empresas %}<option value="{{ e.slug }}" {{ 'selected' if e.slug == empresa }}>{{ e.nome|curto }}</option>{% endfor %}
     <option value="global" {{ 'selected' if empresa == 'global' }}>Global (todas as empresas)</option>
-  </select></label>
+  </select></label>{% endif %}
   <label>Origem <select name="origem" onchange="this.form.submit()">
     {% for v, r in [('', 'todas'), ('rejeicao', 'rejeições'), ('edicao', 'edições'), ('agentes', 'anotações dos agentes'), ('manual', 'suas notas')] %}<option value="{{ v }}" {{ 'selected' if v == origem }}>{{ r }}</option>{% endfor %}
   </select></label>

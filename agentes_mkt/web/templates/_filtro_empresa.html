@@ -1,4 +1,0 @@
-<select name="empresa" onchange="this.form.submit()">
-  <option value="">Todas as empresas</option>
-  {% for e in empresas %}<option value="{{ e.slug }}" {{ 'selected' if filtros.empresa == e.slug }}>{{ e.nome }}</option>{% endfor %}
-</select>

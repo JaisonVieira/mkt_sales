@@ -205,3 +205,4 @@ div.fiel.md { background: #fbfaf7; border: 1px dashed var(--linha); border-radiu
 .anexos { display: flex; flex-wrap: wrap; gap: .5em; margin-top: .4em; }
 .anexos img { height: 72px; border-radius: 6px; display: block; }
 .anexos .arquivo { padding: .2em .5em; border: 1px solid #ccc; border-radius: 6px; font-size: .9em; }
+.empresa-fixa { color: var(--texto-2, #555); margin-right: .8em; }

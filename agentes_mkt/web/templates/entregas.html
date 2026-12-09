@@ -2,7 +2,6 @@
 {% block conteudo %}
 <h1>Biblioteca de entregas</h1>
 <form method="get" class="filtros">
-  {% include "_filtro_empresa.html" %}
   <select name="agente" onchange="this.form.submit()">
     <option value="">Todos os agentes</option>
     {% for a in agentes %}<option {{ 'selected' if filtros.agente == a }}>{{ a }}</option>{% endfor %}

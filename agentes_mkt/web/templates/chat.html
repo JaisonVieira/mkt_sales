@@ -3,12 +3,7 @@
 <div class="chat">
   <div class="cabecalho-chat">
     <h1>Chat com o Supervisor</h1>
-    <form method="get" class="filtros">
-      <label>Mostrar <select name="empresa" onchange="this.form.submit()">
-        <option value="">todas as conversas</option>
-        {% for e in empresas %}<option value="{{ e.slug }}" {{ 'selected' if empresa == e.slug }}>{{ e.nome }}</option>{% endfor %}
-      </select></label>
-    </form>
+    {% if empresa_atual %}{% include "_empresa_fixa.html" %}{% else %}<span class="empresa-fixa">Conversas de todas as empresas</span>{% endif %}
   </div>
   <div id="ordens" class="ordens">
     {% if not ordens %}<p class="vazio" id="sem-ordens">Nenhuma ordem ainda. Escreva abaixo o que você precisa: o Supervisor planeja, distribui entre os agentes e traz o resultado. Nada é enviado ou publicado sem a sua aprovação.</p>{% endif %}
@@ -16,11 +11,12 @@
   </div>
   <form class="envio" hx-post="/chat" hx-target="#ordens" hx-swap="beforeend" hx-encoding="multipart/form-data"
         hx-on::after-request="if(event.detail.successful && !event.detail.xhr.responseText.includes('aviso erro')){this.reset(); this.querySelector('.anexar').dataset.n = ''; document.getElementById('sem-ordens')?.remove(); document.getElementById('ordens').lastElementChild?.scrollIntoView({behavior:'smooth'})}">
+    {% if empresa_atual %}<input type="hidden" name="empresa" value="{{ empresa_atual }}">{% else %}
     <select name="empresa" required>
       <option value="" disabled {{ 'selected' if not empresa }}>Para qual empresa?</option>
       {% for e in empresas %}<option value="{{ e.slug }}" {{ 'selected' if empresa == e.slug }}>{{ e.nome }}</option>{% endfor %}
       {% if empresas|length > 1 %}<option value="todas">Todas (uma ordem por empresa)</option>{% endif %}
-    </select>
+    </select>{% endif %}
     <textarea name="texto" rows="3" required placeholder="Ex.: Monte 3 posts para o Instagram desta semana sobre o tratamento X"
       onkeydown="if(event.key==='Enter' && (event.ctrlKey||event.metaKey)){this.form.requestSubmit()}"></textarea>
     <label class="anexar" title="fotos (PNG, JPG, WEBP) ou documentos (PDF, Word, Excel, PowerPoint, TXT, CSV) — até 10, 15 MB cada">📎 Anexar

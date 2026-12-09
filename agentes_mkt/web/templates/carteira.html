@@ -3,10 +3,11 @@
 <h1>Carteira</h1>
 <p class="dica">Negócios abertos no CRM de cada empresa. O sistema traz os fatos do Pipedrive; a classificação, a última ação e a próxima proposta são registradas pelos agentes na revisão de carteira. Nada é enviado a clientes sem a sua aprovação.</p>
 <form method="get" class="filtros">
+  {% if empresa_atual %}{% include "_empresa_fixa.html" %}{% else %}
   <select name="empresa" onchange="this.form.submit()">
     <option value="">Escolha a empresa…</option>
     {% for e in empresas %}<option value="{{ e.slug }}" {{ 'selected' if filtros.empresa == e.slug }}>{{ e.nome }}</option>{% endfor %}
-  </select>
+  </select>{% endif %}
   {% if filtros.empresa %}
   <label><input type="checkbox" name="fechados" value="1" {{ 'checked' if filtros.fechados }} onchange="this.form.submit()"> mostrar fechados</label>
   {% endif %}

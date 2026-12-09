@@ -174,15 +174,23 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             return await call_next(request)
         params = parse_qsl(request.scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True)
         escolhida = next((v for k, v in reversed(params) if k == "empresa"), None)
+        perfil = re.fullmatch(r"/empresas/([a-z0-9-]{1,80})", request.url.path)
+        if perfil and perfil.group(1) != "nova":  # abrir o perfil de uma empresa também a seleciona
+            escolhida = perfil.group(1)
         guardada = request.cookies.get(COOKIE_EMPRESA)
         if escolhida is None and guardada is not None:  # tela aberta sem dizer a empresa: usa a selecionada
             request.scope["query_string"] = urlencode([*params, ("empresa", guardada)]).encode("latin-1")
         resposta = await call_next(request)
-        # só uma escolha sua muda a seleção (atualizações automáticas da tela, via HTMX, não mexem nela)
+        # só uma escolha sua muda a seleção (atualizações automáticas da tela, via HTMX, não mexem nela);
+        # valores que não são empresa (ex.: memória "global") valem só para aquela tela
         if escolhida is not None and escolhida != guardada and not request.headers.get("hx-request") \
-                and re.fullmatch(r"[a-z0-9-]{0,80}", escolhida):
+                and (escolhida == "" or escolhida in slugs_ativos()):
             resposta.set_cookie(COOKIE_EMPRESA, escolhida, max_age=400 * 24 * 3600, httponly=True, samesite="strict")
         return resposta
+
+    def slugs_ativos() -> set[str]:
+        with orq.sessoes() as s:
+            return set(s.scalars(select(Empresa.slug).where(Empresa.ativa.is_(True))))
 
     @app.middleware("http")
     async def so_local(request: Request, call_next):
@@ -227,9 +235,19 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
         with sessao() as s:
             pend = s.scalar(select(func.count(Aprovacao.id)).where(Aprovacao.status == "pendente")) or 0
             todas = [(e.slug, e.nome) for e in empresas_ativas(s)]
-        atual = dict(parse_qsl(request.scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True)).get("empresa", "")
+        nomes = dict(todas)
+        pedida = dict(parse_qsl(request.scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True)).get("empresa")
+        perfil = re.fullmatch(r"/empresas/([a-z0-9-]{1,80})", request.url.path)
+        if perfil and perfil.group(1) in nomes:
+            atual = perfil.group(1)
+        elif pedida == "" or pedida in nomes:
+            atual = pedida
+        else:  # ex.: memória global: o topo continua mostrando a empresa selecionada
+            atual = request.cookies.get(COOKIE_EMPRESA, "")
+            atual = atual if atual in nomes else ""
         base = {"request": request, "aba": nome.split("/")[0].split(".")[0], "pendentes_aprovacao": pend,
-                "versao": estado.versao, "empresas_topo": todas, "empresa_atual": atual}
+                "versao": estado.versao, "empresas_topo": todas, "empresa_atual": atual,
+                "empresa_atual_nome": nomes.get(atual, "")}
         return tpl.TemplateResponse(request, nome, {**base, **ctx}, status_code=status)
 
     def erro(request: Request, mensagem: str) -> HTMLResponse:

@@ -38,7 +38,8 @@
   <summary><b>Nova liberação</b></summary>
   <form hx-post="/autonomia/liberar">
     <div class="duas-colunas">
-      <label>Empresa <select name="empresa" required>{% for e in empresas %}<option value="{{ e.slug }}">{{ e.nome|curto }}</option>{% endfor %}</select></label>
+      {% if empresa_atual %}<input type="hidden" name="empresa" value="{{ empresa_atual }}"><p>{% include "_empresa_fixa.html" %}</p>
+      {% else %}<label>Empresa <select name="empresa" required>{% for e in empresas %}<option value="{{ e.slug }}">{{ e.nome|curto }}</option>{% endfor %}</select></label>{% endif %}
       <label>Categoria <select name="categoria" required>{% for k, v in categorias.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
     </div>
     <label>Sua instrução (fica registrada como a ordem que concedeu)

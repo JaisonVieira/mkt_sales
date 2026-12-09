@@ -13,9 +13,10 @@
 {% endif %}
 
 <form class="filtros" method="get" action="/rotinas">
+  {% if empresa_atual %}{% include "_empresa_fixa.html" %}{% else %}
   <label>Empresa <select name="empresa" onchange="this.form.submit()">
     {% for e in empresas %}<option value="{{ e.slug }}" {{ 'selected' if e.slug == empresa }}>{{ e.nome|curto }}</option>{% endfor %}
-  </select></label>
+  </select></label>{% endif %}
 </form>
 
 {% if not linhas %}<p class="vazio">Cadastre uma empresa primeiro.</p>{% endif %}

@@ -9,7 +9,9 @@ Como usar e manter o sistema no dia a dia. Os comandos rodam na pasta do program
 1. **Abrir:** dois cliques no atalho **Agentes** da Área de Trabalho (ou `uv run agentes abrir`). O navegador
    abre em `http://localhost:8765` e os agentes começam a trabalhar. Feche o navegador quando quiser: o
    sistema continua no ar até você desligar.
-2. **Dar ordens:** tela **Chat**. Escolha a empresa (ou Todas) e escreva o que quer, como falaria com um
+2. **Dar ordens:** tela **Chat**. Escolha a empresa uma vez no seletor **Empresa** do topo (ou abrindo o
+   perfil dela): ela vale para todas as telas até você escolher outra. Com **Todas** no topo, as telas que
+   precisam de uma empresa voltam a perguntar. Escreva o que quer, como falaria com um
    gerente. Os botões de ordens prontas (revisão de carteira, posts da semana etc.) já trazem o texto.
    Use **📎 Anexar** para mandar fotos (PNG, JPG, WEBP) ou documentos (PDF, Word, Excel, PowerPoint, TXT,
    CSV) com a ordem: até 10 arquivos de 15 MB. Eles ficam na pasta da empresa (`data/arte/<empresa>/anexos/`);
