@@ -145,6 +145,7 @@ Nunca cole chaves no Chat: elas só vão no `.env` (ou no campo de chave da tela
 | "config.local.yaml está com erro de formatação" (ou `yaml.parser.ParserError`) | O arquivo de ajustes da pasta de dados tem algo fora do formato. Abra-o no Bloco de Notas, apague tudo e digite à mão (sem colar), ex.: `artes:` na margem e, na linha de baixo, 2 espaços + `provedor_imagem: openai`. Salve e abra de novo |
 | `NameError: name 'base_events' is not defined` (em `asyncio`, com `cpython-3.15`) | O uv tinha escolhido uma versão de teste do Python (3.15). O projeto agora usa o Python 3.13 oficial: instale com `winget install -e --id Python.Python.3.13` e rode `Atualizar pelo Git.bat` |
 | "Failed to query Python interpreter … .venv\Scripts\python.exe" (os error 4551) | O Windows bloqueou o Python baixado pelo uv. Instale o Python 3.13 oficial (`winget install -e --id Python.Python.3.13`), apague a pasta `.venv` do código e rode `Atualizar pelo Git.bat` (ele recria o ambiente com o Python oficial) |
+| `module 'sqlalchemy.sql' has no attribute 'base'` | O Windows (Controle Inteligente de Aplicativos) bloqueou as partes compiladas do SQLAlchemy. Desde esta versão o sistema usa, no Windows, a versão em Python puro do SQLAlchemy: rode `Atualizar pelo Git.bat` |
 | Investigar a fundo | Registro em `<pasta de dados>/data/logs/sistema.log` |
 | Banco danificado ou dados apagados por engano | Restaure o último backup (seção 3) |
 
