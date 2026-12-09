@@ -55,6 +55,20 @@ if errorlevel 1 (
   exit /b 1
 )
 
+".venv\Scripts\python.exe" -c "pass" >nul 2>nul
+if errorlevel 1 (
+  echo.
+  echo O Windows bloqueou o Python baixado ^(Controle Inteligente de Aplicativos^).
+  echo Instale o Python 3.13 oficial com o comando abaixo ^(ou pelo site python.org^),
+  echo apague a pasta "%DESTINO%\.venv" e rode este instalador de novo:
+  echo.
+  echo     winget install -e --id Python.Python.3.13
+  echo.
+  popd
+  pause
+  exit /b 1
+)
+
 echo [5/5] Pasta de dados, perfis e atalho...
 "%UV%" run --no-sync python -m agentes_mkt instalar
 for %%f in ("%~dp0perfis\*.md") do "%UV%" run --no-sync python -m agentes_mkt instalar --copiar "%%~ff"
