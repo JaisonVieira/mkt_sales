@@ -56,6 +56,18 @@
   </div>
   {% endif %}
 </section>
+<section id="materiais" class="caixa materiais">
+  <h2>Materiais de referência</h2>
+  <p class="dica">Documentos que todos os agentes leem ao trabalhar para esta empresa: treinamento comercial, funcionalidades e status do produto, cases, FAQ, tabela de serviços. Use para fatos que mudam com frequência (o perfil fica para quem a empresa é). PDF, Word, Excel e PowerPoint viram texto. Enviar um arquivo com o mesmo nome substitui o anterior. Ficam só nesta máquina e entram no backup.</p>
+  {% if materiais_salvos %}<div class="aviso ok">{{ materiais_salvos }} documento(s) recebido(s).</div>{% endif %}
+  {% if materiais %}<ul class="lista-compacta">{% for m in materiais %}<li>📄 {{ m.nome }} <span class="meta">{{ (m.tamanho / 1024)|round(1) }} KB</span>
+    <button class="mini perigo" hx-post="/empresas/{{ slug }}/materiais/apagar" hx-vals='{"arquivo": "{{ m.nome }}"}' hx-confirm="Tirar {{ m.nome }} dos materiais?" title="apagar">✕</button></li>{% endfor %}</ul>
+  {% else %}<p class="meta">Nenhum material enviado.</p>{% endif %}
+  <form hx-post="/empresas/{{ slug }}/materiais" hx-encoding="multipart/form-data" class="envio-arquivos">
+    <label>Documentos (Markdown, TXT, PDF, Word, Excel, PowerPoint, CSV; até 5 MB cada) <input type="file" name="arquivos" multiple accept=".md,.txt,.pdf,.docx,.xlsx,.pptx,.csv"></label>
+    <div class="acoes"><button type="submit">Enviar</button></div>
+  </form>
+</section>
 <section id="conexoes" class="caixa conexoes">
   <h2>Conexões desta empresa</h2>
   <p class="dica">Ficam só no arquivo .env da pasta de dados desta máquina (nunca no GitHub). Campos secretos não são mostrados de volta: deixe em branco para manter o que já está salvo. Cada empresa usa só as suas conexões.</p>

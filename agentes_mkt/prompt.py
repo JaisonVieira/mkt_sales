@@ -100,6 +100,15 @@ def montar_prompt(
         blocos.append(_secao(f"PERFIL DA EMPRESA {emp.slug}", emp.texto))
         setor = conhecimento.playbook_de(emp)
         blocos.append(_secao(f"PLAYBOOK DO SETOR {setor.slug}", setor.texto))
+        from .materiais import texto_para_prompt
+
+        materiais = texto_para_prompt(conhecimento.config, emp.slug)
+        if materiais:  # 4b — documentos de referência que o Jaison enviou para esta empresa
+            blocos.append(_secao(
+                f"MATERIAIS DE REFERÊNCIA DA EMPRESA {emp.slug}",
+                "Documentos que o Jaison enviou como fonte de verdade sobre a empresa e seus produtos. Use-os para "
+                "fatos (funcionalidades, status, números, cases, o que não prometer); se conflitarem com o perfil, "
+                "siga o documento mais recente e aponte a diferença.\n\n" + materiais))
     else:
         blocos.append(_secao("EMPRESA", "Nenhuma empresa definida nesta tarefa. Se precisar de uma, pergunte."))
 

@@ -118,6 +118,9 @@ def fazer(config: Config, motivo: str = "diario") -> InfoBackup:
             inst = config.instalacao
             for arq in sorted((inst / "empresas").glob("*.md")) if (inst / "empresas").is_dir() else []:
                 z.write(arq, f"empresas/{arq.name}")
+            if (inst / "materiais").is_dir():
+                for arq in sorted((inst / "materiais").glob("*/*.md")):
+                    z.write(arq, f"materiais/{arq.parent.name}/{arq.name}")
             for nome in ("config.local.yaml", "02_SUPERVISOR.md"):
                 if (inst / nome).is_file():
                     z.write(inst / nome, nome)

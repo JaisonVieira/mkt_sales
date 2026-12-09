@@ -108,6 +108,12 @@ e restaure o último backup.
   com o final `__<SLUG>` (ex.: `PIPEDRIVE_TOKEN__MINHA_EMPRESA`). Depois, **Empresas → Conexões → Testar
   conexões**. Cada empresa só enxerga as próprias credenciais, memória, CRM e artes.
 
+- **Materiais de referência** (treinamento comercial, funcionalidades e status do produto, cases, FAQ):
+  **Empresas → (empresa) → Materiais de referência → Enviar**. Aceita Markdown, TXT, PDF, Word, Excel, PowerPoint
+  e CSV; vira texto em `<pasta de dados>/materiais/<slug>/` e entra no backup. Todos os agentes daquela empresa
+  (e só dela) leem como fonte de verdade sobre o produto. Para atualizar, envie de novo com o mesmo nome; para
+  tirar, ✕ na lista. Cabem cerca de 60 mil caracteres no total; acima disso o fim é cortado (aparece um aviso).
+
 Nunca cole chaves no Chat: elas só vão no `.env` (ou no campo de chave da tela Sistema).
 
 ## 5. Rotinas e autonomia

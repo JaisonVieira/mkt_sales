@@ -34,7 +34,7 @@ from markdown_it import MarkdownIt
 from markupsafe import Markup
 from sqlalchemy import and_, func, or_, select
 
-from .. import agendador, aprovacao as cx, arte, backup
+from .. import agendador, aprovacao as cx, arte, backup, materiais
 from .. import perfis
 from ..ciclo import FINAIS
 from ..config import Config
@@ -672,7 +672,9 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
             "avisos": perfis.avisos_do_texto(emp.texto, orq.conhecimento), "setores": sorted(orq.conhecimento.setores),
             "copias": perfis.copias_anteriores(config, slug), "salvo": salvo, "memorias": _memorias_empresa(slug),
             "conexoes": estado_conexoes(slug), "conexoes_salvas": request.query_params.get("conexoes"),
-            "identidade": identidade_da_empresa(slug, emp.texto), "fotos_salvas": request.query_params.get("fotos")})
+            "identidade": identidade_da_empresa(slug, emp.texto), "fotos_salvas": request.query_params.get("fotos"),
+            "materiais": [{"nome": m.name, "tamanho": m.stat().st_size} for m in materiais.listar(config, slug)],
+            "materiais_salvos": request.query_params.get("materiais")})
 
     def identidade_da_empresa(slug: str, texto: str) -> dict[str, Any]:
         ident = arte.identidade_visual(texto, config, slug)
@@ -734,6 +736,32 @@ def criar_app(config: Config, orquestrador: Orquestrador | None = None, iniciar_
         if not n:
             return erro(request, "Escolha o logotipo ou as fotos antes de enviar.")
         return Response(headers={"HX-Redirect": f"/empresas/{slug}?fotos={n}#identidade"})
+
+    @app.post("/empresas/{slug}/materiais", dependencies=protegido)
+    async def empresa_materiais(request: Request, slug: str):
+        if slug not in orq.conhecimento.empresas:
+            raise HTTPException(404)
+        form = await request.form()
+        arquivos = [f for f in form.getlist("arquivos") if getattr(f, "filename", "")]
+        if not arquivos:
+            return erro(request, "Escolha um ou mais documentos.")
+        try:
+            for f in arquivos:
+                materiais.guardar(config, slug, f.filename, await f.read())
+        except materiais.ErroMaterial as e:
+            return erro(request, str(e))
+        return Response(headers={"HX-Redirect": f"/empresas/{slug}?materiais={len(arquivos)}#materiais"})
+
+    @app.post("/empresas/{slug}/materiais/apagar", dependencies=protegido)
+    async def empresa_material_apagar(request: Request, slug: str):
+        if slug not in orq.conhecimento.empresas:
+            raise HTTPException(404)
+        form = await request.form()
+        try:
+            materiais.apagar(config, slug, str(form.get("arquivo") or ""))
+        except materiais.ErroMaterial as e:
+            return erro(request, str(e))
+        return Response(headers={"HX-Redirect": f"/empresas/{slug}#materiais"})
 
     @app.post("/empresas/{slug}/fotos/apagar", dependencies=protegido)
     async def empresa_foto_apagar(request: Request, slug: str):
