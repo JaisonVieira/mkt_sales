@@ -143,6 +143,7 @@ Nunca cole chaves no Chat: elas só vão no `.env` (ou no campo de chave da tela
 | Atalho não abre | `Abrir Agentes (com janela).bat` mostra o erro |
 | "Failed to spawn: agentes … política de Controle de Aplicativo" (os error 4551) | O Windows bloqueou o `agentes.exe` recriado na atualização. Use `uv run python -m agentes_mkt <comando>` no lugar de `uv run agentes <comando>` (os atalhos e .bat já usam essa forma) |
 | "config.local.yaml está com erro de formatação" (ou `yaml.parser.ParserError`) | O arquivo de ajustes da pasta de dados tem algo fora do formato. Abra-o no Bloco de Notas, apague tudo e digite à mão (sem colar), ex.: `artes:` na margem e, na linha de baixo, 2 espaços + `provedor_imagem: openai`. Salve e abra de novo |
+| `NameError: name 'base_events' is not defined` (em `asyncio`, com `cpython-3.15`) | O uv tinha escolhido uma versão de teste do Python (3.15). O projeto agora fixa o Python 3.13 (arquivo `.python-version`): rode `Atualizar pelo Git.bat` de novo; na primeira vez ele baixa o 3.13 e recria o ambiente sozinho |
 | Investigar a fundo | Registro em `<pasta de dados>/data/logs/sistema.log` |
 | Banco danificado ou dados apagados por engano | Restaure o último backup (seção 3) |
 
